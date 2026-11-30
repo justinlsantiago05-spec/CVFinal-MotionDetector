@@ -20,6 +20,7 @@ These docs are the shared context for the agent team that will build the app. Ea
 | 04 | [04-indexeddb-storage.md](04-indexeddb-storage.md) | Schema (events/settings/history), versions & upgrades, transactions, Blobs, cooldown, "keep newest 50" pruning, quotas | Storage |
 | 05 | [05-netlify-deployment.md](05-netlify-deployment.md) | Static Netlify deploy; the ~10 MB opencv.js vs Netlify's 10 MB guidance; MIME types; caching headers; CSP/HTTPS | Deploy |
 | 06 | [06-troubleshooting-hangs-devtools.md](06-troubleshooting-hangs-devtools.md) | Why it can hang (stuck worker, blocked DB upgrade, Mat leaks…), in-app prevention, step-by-step Chrome DevTools fixes, QA script | QA / reliability |
+| — | [expert-roster.md](expert-roster.md) | The 12-agent team: one-line jobs, file ownership, skills and which agents share them, skill matrix | Orchestrator / meta-agent |
 
 ## Architecture at a glance
 
