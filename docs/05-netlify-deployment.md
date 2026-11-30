@@ -9,7 +9,12 @@
 - **Netlify's guidance:** *"Files over 10 MB in size are not well-supported by our CDN … and may fail to upload to our system, causing your entire deploy to fail."* (Build troubleshooting tips → Large files.)
 - Transfer size is fine. Netlify compresses text assets automatically (you cannot set `Content-Encoding` yourself; it's on Netlify's ignored-headers list). The risk is the **upload/storage of a >10 MB file**.
 
-### Options (choose one; recommendation first)
+### ✅ Decision (locked by the project lead)
+- **A, primary:** self-host the **full prebuilt** `opencv.js` 4.13.0 at `public/vendor/opencv-4.13.0/opencv.js`.
+- **B, backup:** if A fails to load at runtime, the worker loads the pinned CDN copy `https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.12.0-release.1/dist/opencv.js`.
+- The first deploy must confirm Netlify accepts the ~10–11 MB file. If it doesn't, the team stops and asks the user. The custom build in option 1 below is kept only as a contingency.
+
+### Options considered
 
 | # | Option | Pros | Cons |
 |---|---|---|---|

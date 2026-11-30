@@ -57,7 +57,7 @@ These docs are the shared context for the agent team that will build the app. Ea
    - Persist `lastEventAt` so the cooldown survives a refresh.
 7. **Netlify:**
    - The prebuilt opencv.js is a ~10.4 MB single file with the Wasm embedded as base64. Netlify warns that files over 10 MB may fail to deploy.
-   - Preferred fix: a **custom slim build**. Fallbacks: self-host and verify the deploy succeeds, or a pinned jsDelivr URL.
+   - **Decision: A = self-host the full file (primary), B = pinned jsDelivr CDN (runtime backup).** A custom slim build is a contingency only, used if Netlify rejects the file.
    - Serve it from a **versioned** `/vendor/opencv-X.Y.Z/` path with `Cache-Control: public, max-age=31536000, immutable`, and serve any `.wasm` as `application/wasm`.
    - Netlify provides HTTPS automatically. COOP/COEP is not needed because the standard build isn't threaded.
 8. **Hang prevention is a feature:**
