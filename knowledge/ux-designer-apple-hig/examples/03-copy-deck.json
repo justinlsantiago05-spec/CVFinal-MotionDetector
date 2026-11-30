@@ -1,0 +1,40 @@
+{
+  "_about": "Canonical UI strings for the motion detector (Wren owns this). Linted by 03-lint-copy.mjs. Health-panel strings may name OpenCV; nothing else may use technical terms.",
+  "states": {
+    "LoadingOpenCV":    { "title": "Getting the detector ready",  "message": "This takes a few seconds the first time." },
+    "OpenCVFallback":   { "title": "Using a backup source",        "message": "The detector couldn't load from this site, so it's loading from a backup." },
+    "OpenCVFailed":     { "title": "The detector couldn't load",   "message": "Check your connection and try again.", "action": "Try again" },
+    "Ready":            { "title": "Ready when you are",           "message": "Video stays on this device and is never uploaded.", "action": "Start camera" },
+    "RequestingCamera": { "title": "Waiting for camera access",    "message": "Choose Allow in your browser's prompt." },
+    "CameraDenied":     { "title": "Camera access is off",         "message": "Turn it on from the camera icon in the address bar, then try again.", "action": "Try again" },
+    "CameraBusy":       { "title": "Your camera is busy",          "message": "Another app is using it. Close that app, then try again.", "action": "Try again" },
+    "NoCamera":         { "title": "No camera found",              "message": "Connect a camera, then try again.", "action": "Try again" },
+    "WarmingUp":        { "title": "Learning the scene",           "message": "Hold still for a moment." },
+    "Watching":         { "title": "Watching" },
+    "Motion":           { "title": "Motion" },
+    "Paused":           { "title": "Paused",                       "message": "Detection pauses while this tab is in the background." },
+    "Stopped":          { "title": "Stopped",                      "action": "Start camera" },
+    "DBBlocked":        { "title": "Close other Motion Detector tabs", "message": "Another tab is using an older version of your event library.", "action": "Reload" },
+    "StorageFull":      { "title": "Storage is full",              "message": "Older events were removed to make room.", "action": "Review events" },
+    "DetectorRestarted":{ "title": "The detector restarted",       "message": "Everything is running again." },
+    "Incognito":        { "title": "Private window",               "message": "Events will be deleted when you close this window." }
+  },
+  "library": {
+    "empty":   { "title": "No events yet",       "message": "When motion is detected, a snapshot appears here.", "action": "Start camera" },
+    "limit":   { "message": "Keeps the latest 50 events on this device." },
+    "saved":   { "message": "Event saved" }
+  },
+  "alerts": {
+    "deleteEvent": { "title": "Delete this event?",                         "message": "The snapshot is removed from this device.", "actions": ["Cancel", "Delete"], "destructive": "Delete" },
+    "resetData":   { "title": "Delete all events and settings?",            "message": "This can't be undone.",                     "actions": ["Cancel", "Delete all"], "destructive": "Delete all" }
+  },
+  "sliders": {
+    "sensitivity": { "label": "Sensitivity",  "help": "Higher catches subtle movement but may react to lighting changes.", "valuetext": "Sensitivity {v} of 100" },
+    "minSize":     { "label": "Minimum size", "help": "Ignore movement smaller than this part of the picture.",          "valuetext": "Minimum size {v} percent of frame" }
+  },
+  "health": {
+    "title": "Detector status",
+    "rows": ["OpenCV version and source", "Frames per second", "Processing time", "Last reply", "Restarts", "Event library", "Storage used"],
+    "actions": ["Restart detector", "Reset app data"]
+  }
+}

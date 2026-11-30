@@ -16,15 +16,16 @@ Referrer-Policy: no-referrer
 Permissions-Policy: camera=(self), microphone=(), geolocation=()
 X-Frame-Options: DENY
 ```
-## CSP (roll out as Report-Only first, then enforce)
+## CSP (verified in Chromium; roll out as Report-Only first, then enforce)
 ```
-Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net;
-  worker-src 'self'; img-src 'self' blob: data:; media-src 'self' blob: mediastream:;
-  connect-src 'self' https://cdn.jsdelivr.net; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
+Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' https://cdn.jsdelivr.net;
+  worker-src 'self'; connect-src 'self' data: https://cdn.jsdelivr.net; img-src 'self' blob: data:;
+  media-src 'self' blob: mediastream:; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
 ```
-- `'wasm-unsafe-eval'` is needed to compile Wasm. Emscripten/Embind glue may also need `'unsafe-eval'`, so test both A and B in Report-Only and add it only if violations show it's required.
-- `https://cdn.jsdelivr.net` is needed **only** for fallback B. Keep it as narrow as the CSP grammar allows.
-- `importScripts` in the worker is governed by `script-src` (worker context). Verify fallback B works under the enforced CSP.
+Verified with `knowledge/privacy-security-reviewer/examples/01-csp-wasm/`:
+- `'wasm-unsafe-eval'` alone lets plain Wasm compile, but **opencv.js fails** (`EvalError`: Embind glue evaluates strings). **`'unsafe-eval'` is required.** This is an accepted, documented risk.
+- The single-file build `fetch()`es its own `data:application/octet-stream;base64,…` Wasm. Without **`connect-src data:`** it still works through a fallback, but logs a CSP violation.
+- `https://cdn.jsdelivr.net` is needed **only** for fallback B (`importScripts` in the worker is governed by `script-src`).
 - **No COOP/COEP:** the standard opencv.js build is single-threaded (`USE_PTHREADS=0`).
 
 ## Verify

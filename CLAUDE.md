@@ -40,6 +40,12 @@ Research and rationale: `docs/README.md` (index) and `docs/01`–`06`. Team defi
 
 Each agent preloads its skills from `.claude/skills/` through the `skills:` frontmatter field. There are 39 skills, one per row of `docs/expert-roster.md` §3. Each SKILL.md names its ★ lead and the agents that share it, matching the §4 matrix.
 
+## Each agent's knowledge (`knowledge/<agent>/`)
+- Every agent has `knowledge/<agent>/docs/` (notes from the official docs, each with its source link) and `knowledge/<agent>/examples/` (verified worked examples).
+- Every agent file has a **"Before you answer"** section: read every file in your knowledge folder first, and prefer it over memory.
+- Run all examples with `OPENCV_JS=/path/to/opencv.js bash knowledge/_tools/run-all-examples.sh`. Validate the team wiring with `python3 knowledge/meta-agent/examples/03-validate-team.py`.
+- See `knowledge/README.md` for the corrections these examples forced (opencv `Module.then` trap, CSP needs `'unsafe-eval'` + `connect-src data:`, IndexedDB upgrade gates).
+
 ## How the team works
 
 ### The orchestrator runs experts in parallel

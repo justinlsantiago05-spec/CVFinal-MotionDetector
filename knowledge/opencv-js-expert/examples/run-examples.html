@@ -1,0 +1,42 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>OpenCV.js examples</title>
+<!-- Run: OPENCV_JS=/path/to/opencv.js node knowledge/_tools/run-browser-examples.mjs knowledge/opencv-js-expert/examples/run-examples.html
+     /__opencv.js is served by knowledge/_tools/serve.mjs (defaults to public/vendor/opencv-4.13.0/opencv.js). -->
+<pre id="out">Loading OpenCV.js…</pre>
+<script src="/__opencv.js"></script>
+<script src="01-mat-lifecycle-motion-pipeline.js"></script>
+<script src="02-canny-contours-shapes.js"></script>
+<script src="03-perspective-warp-adaptive-threshold.js"></script>
+<script>
+// Readiness (verified in Chromium with the prebuilt opencv.js 4.12):
+//  * current builds may expose `cv` as a Promise → await it;
+//  * older builds need onRuntimeInitialized — check cv.Mat FIRST (attaching after init never fires);
+//  * TRAP: these builds define a legacy `Module.then(func)` that calls func(Module). Resolving a Promise
+//    (or returning from an async function) with that object makes the engine call .then forever → the tab hangs.
+//    So strip `then` before handing `cv` to any Promise.
+function cvReady() {
+  return new Promise((resolve) => {
+    const done = (c) => { if (typeof c.then === 'function') delete c.then; window.cv = c; resolve(c); };
+    const c = window.cv;
+    if (c instanceof Promise) c.then(done);
+    else if (c.Mat) done(c);
+    else c.onRuntimeInitialized = () => done(c);
+  });
+}
+(async () => {
+  const cv = await cvReady();
+  const details = {};
+  let pass = true;
+  const only = new URLSearchParams(location.search).get('only');   // e.g. ?only=02 to run one example
+  for (const [name, fn] of [['01-motion-pipeline', motionPipelineExample], ['02-canny-contours', cannyContoursExample],
+                            ['03-perspective-warp', perspectiveWarpExample]]) {
+    if (only && !name.startsWith(only)) continue;
+    const t0 = performance.now();
+    try { const r = fn(cv); r.ms = Math.round(performance.now() - t0); details[name] = r; pass = pass && r.pass; }
+    catch (e) { pass = false; details[name] = { error: String(e) }; }
+  }
+  document.getElementById('out').textContent = JSON.stringify(details, null, 2);
+  window.__result = { pass, details };
+})();
+</script>

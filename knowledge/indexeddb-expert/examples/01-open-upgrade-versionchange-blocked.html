@@ -1,0 +1,66 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>IDB versions, upgrades, versionchange, blocked</title>
+<!-- Example 01 — open(name, version), onupgradeneeded with oldVersion gates, versionchange → close, blocked.
+     Scenario A: tab-1 connection handles versionchange by closing → v2 upgrade proceeds (no blocked).
+     Scenario B: a connection that IGNORES versionchange → open(v3) fires `blocked`; once it closes, the upgrade runs.
+     Run: node knowledge/_tools/run-browser-examples.mjs knowledge/indexeddb-expert/examples/01-open-upgrade-versionchange-blocked.html
+     Sources: https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Using_IndexedDB
+              https://developer.mozilla.org/en-US/docs/Web/API/IDBFactory/open
+              https://developer.mozilla.org/en-US/docs/Web/API/IDBOpenDBRequest/blocked_event
+              https://developer.mozilla.org/en-US/docs/Web/API/IDBDatabase/versionchange_event -->
+<script>
+const NAME = 'kb-example-01';
+const log = [];
+
+function open(version, { closeOnVersionChange = true } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(NAME, version);
+    req.onupgradeneeded = (e) => {
+      const db = req.result;
+      log.push(`upgrade v${e.oldVersion}→v${e.newVersion}`);
+      // Gate on BOTH ends: run step N only if old < N <= new. (Gating on oldVersion alone breaks when a
+      // client opens an intermediate version — verified: it creates v2/v3 stores during the v1 upgrade.)
+      const step = (n) => e.oldVersion < n && n <= e.newVersion;
+      if (step(1)) {                                // never edit a shipped step; add a new step(N) block
+        const events = db.createObjectStore('events', { keyPath: 'id', autoIncrement: true });
+        events.createIndex('timestamp', 'timestamp', { unique: false });
+      }
+      if (step(2)) db.createObjectStore('settings', { keyPath: 'key' });
+      if (step(3)) req.transaction.objectStore('events').createIndex('motionPercent', 'motionPercent');
+    };
+    req.onblocked = (e) => log.push(`blocked v${e.oldVersion}→v${e.newVersion}`);
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      log.push(`open v${db.version}`);
+      if (closeOnVersionChange) db.onversionchange = (e) => { log.push(`versionchange seen by v${e.oldVersion} conn → close`); db.close(); };
+      resolve(db);
+    };
+  });
+}
+const del = () => new Promise(r => { const q = indexedDB.deleteDatabase(NAME); q.onsuccess = q.onerror = q.onblocked = () => r(); });
+
+(async () => {
+  await del();
+  // Scenario A — well-behaved old connection
+  const v1 = await open(1);
+  const v2 = await open(2);                         // v1 receives versionchange, closes, upgrade continues
+  const storesV2 = [...v2.objectStoreNames];
+  const markA = log.length;
+  // Scenario B — a connection that ignores versionchange blocks the upgrade
+  v2.close();
+  const stubborn = await open(2, { closeOnVersionChange: false });
+  const v3Promise = open(3);
+  await new Promise(r => setTimeout(r, 300));
+  const blockedFired = log.slice(markA).some(l => l.startsWith('blocked'));
+  stubborn.close();                                 // what the user does when told "close other tabs"
+  const v3 = await v3Promise;
+  const indexes = [...v3.transaction('events').objectStore('events').indexNames];
+  v3.close(); await del();
+
+  const pass = log.join('|').startsWith('upgrade v0→v1|open v1|versionchange seen by v1 conn → close|upgrade v1→v2|open v2')
+    && storesV2.join() === 'events,settings' && blockedFired && indexes.join() === 'motionPercent,timestamp';
+  window.__result = { pass, details: { log, storesV2, blockedFired, indexes } };
+})().catch(e => { window.__result = { pass: false, details: String(e) }; });
+</script>

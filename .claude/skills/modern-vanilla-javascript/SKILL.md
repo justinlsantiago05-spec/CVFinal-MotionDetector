@@ -18,3 +18,4 @@ Source: `docs/expert-roster.md` §3 and §4. The project rules are in `CLAUDE.md
 - Prefer `addEventListener` and `AbortController` for teardown. Clean up timers, listeners, streams, workers and object URLs on stop.
 - JSDoc type comments on exported functions (contracts in `CLAUDE.md`).
 - No `eval` / `new Function` in app code.
+- Look elements up with `document.getElementById`. Never rely on id-named globals: `window.status` is a built-in string, so `<div id="status">` is not `status` (verified).

@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Mini app fixture</title>
+<!-- A tiny stand-in for the real app used by the QA examples: Start button → camera → status text. -->
+<button id="start">Start camera</button>
+<p id="status" role="status" aria-live="polite">Ready</p>
+<video id="v" muted playsinline></video>
+<script>
+const msg = { NotAllowedError: 'Camera access is off.', NotFoundError: 'No camera found.', NotReadableError: 'Your camera is being used by another app.' };
+document.getElementById('start').addEventListener('click', async () => {
+  const status = document.getElementById('status'), video = document.getElementById('v');
+  status.textContent = 'Waiting for camera permission…';
+  try {
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    await video.play();
+    status.textContent = 'Watching';
+  } catch (e) { status.textContent = msg[e.name] ?? `Camera error (${e.name})`; }
+});
+</script>

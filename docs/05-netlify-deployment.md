@@ -103,11 +103,16 @@ Netlify header rules (official docs):
 
 - Netlify gives every site and deploy preview **automatic HTTPS**, which satisfies `getUserMedia`'s secure-context rule (doc 03).
 - **No COOP/COEP needed** for the standard build (`USE_PTHREADS=0`). Only a `--threads` build uses `SharedArrayBuffer` and requires cross-origin isolation (`Cross-Origin-Opener-Policy: same-origin` + `Cross-Origin-Embedder-Policy: require-corp`). Avoid threads for this project.
-- If you add a **Content-Security-Policy**: Wasm compilation needs `script-src 'self' 'wasm-unsafe-eval'`. Emscripten/Embind glue in OpenCV.js may additionally need `'unsafe-eval'`, so test it. Workers need `worker-src 'self'`. If using the CDN option, add the CDN host to `script-src`. Simplest for a class project: don't ship a script CSP, or ship it as `Content-Security-Policy-Report-Only` first.
+- **Content-Security-Policy (verified in Chromium, `knowledge/privacy-security-reviewer/examples/01-csp-wasm/`):**
+  - Plain Wasm needs `'wasm-unsafe-eval'`.
+  - **opencv.js also needs `'unsafe-eval'`.** Its Embind glue evaluates strings; without it `cv` is never defined (`EvalError`).
+  - The single-file build `fetch()`es its embedded `data:` Wasm, so add **`connect-src data:`**. It works without, through a fallback, but logs a violation.
+  - Workers need `worker-src 'self'`. The CDN host (fallback B) goes in `script-src` and `connect-src`.
+  - The verified policy is in `knowledge/netlify-deploy-expert/examples/example-site/public/_headers`. Ship it as `Content-Security-Policy-Report-Only` first.
 
 ## 6. Netlify-specific gotchas
 
-- **SPA catch-all rewrites** (`/* /index.html 200`) are unnecessary for this single-page static app. If one is added and the opencv path is wrong, Netlify returns `index.html` for the missing file. `importScripts` then fails with `SyntaxError: Unexpected token '<'` and the app sits on "Loading OpenCV…" (doc 06). Prefer real 404s.
+- **SPA catch-all rewrites** (`/* /index.html 200`) are unnecessary for this single-page static app. If one is added and the opencv path is wrong, Netlify returns `index.html` for the missing file. In a worker, `importScripts` rejects that `text/html` response with a `NetworkError` (strict MIME check, verified in Chromium). The A→B fallback still triggers, but you silently lose self-hosting, and on a page `<script>` the HTML may even execute as broken JS. Prefer real 404s.
 - **Git file size**: GitHub warns for files above 50 MB and blocks files above 100 MB; ~10 MB is fine in git.
 - Each **deploy preview / branch URL is a different origin**: separate camera permission and an empty IndexedDB.
 - Drag-and-drop deploys and Git-connected deploys both work. For Git: build command empty, publish dir `public`.

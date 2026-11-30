@@ -1,0 +1,47 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Wasm streaming + MIME</title>
+<!-- Example 02 — instantiateStreaming needs `Content-Type: application/wasm`; otherwise it rejects with TypeError.
+     Good code falls back to the ArrayBuffer path (what Emscripten glue does) — but the right fix is the header.
+     Also: compileStreaming → send the compiled Module to a worker (Modules are shareable).
+     Run: node knowledge/_tools/run-browser-examples.mjs knowledge/webassembly-expert/examples/02-streaming-mime.html
+     (needs add.wasm — created by 01-module-memory.mjs; the test server can force a wrong type with ?ct=)
+     Sources: https://developer.mozilla.org/en-US/docs/WebAssembly/Reference/JavaScript_interface/instantiateStreaming_static
+              https://developer.mozilla.org/en-US/docs/WebAssembly/Reference/JavaScript_interface/Module -->
+<script>
+async function loadWasm(url) {
+  try {
+    const { instance } = await WebAssembly.instantiateStreaming(fetch(url), {});
+    return { instance, path: 'streaming' };
+  } catch (e) {
+    if (!(e instanceof TypeError)) throw e;              // wrong MIME → TypeError; fall back
+    const bytes = await (await fetch(url)).arrayBuffer();
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    return { instance, path: 'arraybuffer-fallback', reason: e.message };
+  }
+}
+(async () => {
+  const details = {};
+  // 1) correct MIME
+  const good = await loadWasm('add.wasm');
+  details.correctMime = { contentType: (await fetch('add.wasm')).headers.get('content-type'), path: good.path,
+                          result: good.instance.exports.add(20, 22) };
+  // 2) wrong MIME (what a misconfigured host does)
+  let streamingError = null;
+  try { await WebAssembly.instantiateStreaming(fetch('add.wasm?ct=application/octet-stream'), {}); }
+  catch (e) { streamingError = e.name; }
+  const bad = await loadWasm('add.wasm?ct=application/octet-stream');
+  details.wrongMime = { streamingError, path: bad.path, result: bad.instance.exports.add(1, 1) };
+  // 3) compile once, instantiate in a worker (Module is structured-cloneable)
+  const mod = await WebAssembly.compileStreaming(fetch('add.wasm'));
+  const workerSrc = `onmessage = async (e) => { const inst = await WebAssembly.instantiate(e.data, {}); postMessage(inst.exports.add(40, 2)); };`;
+  const worker = new Worker(URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' })));
+  details.workerResult = await new Promise(r => { worker.onmessage = e => r(e.data); worker.postMessage(mod); });
+  worker.terminate();
+
+  const pass = details.correctMime.path === 'streaming' && details.correctMime.result === 42
+    && details.wrongMime.streamingError === 'TypeError' && details.wrongMime.path === 'arraybuffer-fallback'
+    && details.workerResult === 42;
+  window.__result = { pass, details };
+})().catch(e => { window.__result = { pass: false, details: String(e) }; });
+</script>

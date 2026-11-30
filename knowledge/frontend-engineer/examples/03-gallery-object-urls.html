@@ -1,0 +1,47 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Event gallery without object-URL leaks</title>
+<!-- Example 03 — render the event library from IndexedDB Blobs without leaking memory:
+       * one object URL per visible event id, cached in a Map
+       * on re-render, revoke URLs for events no longer shown (deleted / pruned past 50)
+       * descriptive alt text for each snapshot
+     Run: node knowledge/_tools/run-browser-examples.mjs knowledge/frontend-engineer/examples/03-gallery-object-urls.html
+     Sources: https://developer.mozilla.org/en-US/docs/Web/API/URL/createObjectURL_static
+              https://developer.mozilla.org/en-US/docs/Web/API/URL/revokeObjectURL_static -->
+<ul id="grid" aria-label="Event library"></ul>
+<script>
+const urls = new Map();                         // id → object URL
+function renderGallery(grid, events) {          // events: newest first [{id, timestamp, motionPercent, thumb: Blob}]
+  const visible = new Set(events.map(e => e.id));
+  for (const [id, url] of urls) if (!visible.has(id)) { URL.revokeObjectURL(url); urls.delete(id); }
+  grid.replaceChildren(...events.map(e => {
+    if (!urls.has(e.id)) urls.set(e.id, URL.createObjectURL(e.thumb));
+    const li = document.createElement('li'), img = document.createElement('img');
+    img.src = urls.get(e.id);
+    img.alt = `Motion snapshot, ${new Date(e.timestamp).toLocaleString('en-US', { timeZone: 'UTC' })} UTC, ${e.motionPercent.toFixed(1)} % of frame`;
+    li.append(img); return li;
+  }));
+}
+async function blobFor(i) {
+  const c = new OffscreenCanvas(160, 120), ctx = c.getContext('2d');
+  ctx.fillStyle = `hsl(${i * 40} 70% 50%)`; ctx.fillRect(0, 0, 160, 120);
+  return c.convertToBlob({ type: 'image/jpeg', quality: 0.6 });
+}
+const loads = (url) => new Promise(r => { const i = new Image(); i.onload = () => r(true); i.onerror = () => r(false); i.src = url; });
+
+(async () => {
+  const grid = document.getElementById('grid');
+  const events = await Promise.all([5, 4, 3, 2, 1].map(async id => ({ id, timestamp: Date.UTC(2026, 10, 30, 14, id), motionPercent: id * 1.3, thumb: await blobFor(id) })));
+  renderGallery(grid, events);
+  const firstUrlOf1 = urls.get(1), firstUrlOf5 = urls.get(5);
+  renderGallery(grid, events);                                   // re-render: no new URLs created
+  const stableAcrossRenders = urls.get(5) === firstUrlOf5;
+  renderGallery(grid, events.filter(e => e.id !== 1));           // event 1 deleted/pruned → its URL revoked
+  const details = { liveUrls: urls.size, stableAcrossRenders, revokedStillLoads: await loads(firstUrlOf1),
+                    keptLoads: await loads(urls.get(5)), imgs: grid.querySelectorAll('img').length,
+                    firstAlt: grid.querySelector('img').alt };
+  const pass = details.liveUrls === 4 && stableAcrossRenders && details.revokedStillLoads === false && details.keptLoads === true
+    && details.imgs === 4 && details.firstAlt.startsWith('Motion snapshot, 11/30/2026');
+  window.__result = { pass, details };
+})().catch(e => { window.__result = { pass: false, details: String(e) }; });
+</script>

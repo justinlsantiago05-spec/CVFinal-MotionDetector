@@ -120,7 +120,7 @@ Covered by the roster instead:
 | DevTools troubleshooting runbook | Application → IndexedDB (refresh, delete entry, clear store, delete database), Storage → Clear site data, Threads, Task Manager | `qa-test-engineer` | `indexeddb-expert`, `webassembly-expert`, `ux-designer-apple-hig` |
 | Netlify static hosting | `netlify.toml` (publish `public`, no build), `_headers`, deploy previews, automatic HTTPS, avoiding SPA rewrites | `netlify-deploy-expert` | `webassembly-expert`, `privacy-security-reviewer` |
 | Asset delivery: size, MIME and caching | The opencv.js delivery decision (**A** = self-host the full file, **B** = pinned CDN backup; ≈10.4 MB vs Netlify's 10 MB guidance), `application/wasm`, `immutable` on versioned `/vendor/opencv-X.Y.Z/`, default revalidation for app files | `netlify-deploy-expert` | `webassembly-expert` |
-| Web security headers and CSP | `Permissions-Policy: camera=(self)`, `nosniff`, `Referrer-Policy`, CSP with `wasm-unsafe-eval` (tested in report-only mode first), no COOP/COEP needed | `privacy-security-reviewer` | `netlify-deploy-expert`, `webassembly-expert` |
+| Web security headers and CSP | `Permissions-Policy: camera=(self)`, `nosniff`, `Referrer-Policy`, CSP with `wasm-unsafe-eval` **and `unsafe-eval`** plus `connect-src data:` (both verified as required by opencv.js; report-only first), no COOP/COEP needed | `privacy-security-reviewer` | `netlify-deploy-expert`, `webassembly-expert` |
 | Privacy by design | Prove zero network egress of frames or snapshots, local-only data, clear deletion, honest on-screen privacy notice, third-party CDN trade-off | `privacy-security-reviewer` | `ux-designer-apple-hig`, `indexeddb-expert`, `netlify-deploy-expert` |
 
 ---

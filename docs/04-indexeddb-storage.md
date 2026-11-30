@@ -60,14 +60,16 @@ export function openDB({ timeoutMs = 8000 } = {}) {
     req.onupgradeneeded = (e) => {
       const db = req.result;
       const old = e.oldVersion;                        // 0 for a brand-new DB
-      if (old < 1) {
+      // Gate each step on BOTH ends (verified: oldVersion-only gates break when an intermediate version is opened)
+      const step = (n) => old < n && n <= e.newVersion;
+      if (step(1)) {
         const ev = db.createObjectStore('events', { keyPath: 'id', autoIncrement: true });
         ev.createIndex('timestamp', 'timestamp', { unique: false });
         db.createObjectStore('settings', { keyPath: 'key' });
         const h = db.createObjectStore('history', { keyPath: 'id', autoIncrement: true });
         h.createIndex('startedAt', 'startedAt', { unique: false });
       }
-      // if (old < 2) { … future migrations, use req.transaction.objectStore(...) … }
+      // if (step(2)) { … future migrations, use req.transaction.objectStore(...) … }
     };
     req.onblocked = () => showBanner('Close other tabs of this app so the database can upgrade.');
     req.onerror = () => { clearTimeout(timer); reject(req.error); };
@@ -81,13 +83,13 @@ export function openDB({ timeoutMs = 8000 } = {}) {
   });
 }
 ```
-Migration rules: **never lower the version**, and never edit the `old < 1` block after shipping. Add `if (old < 2)` blocks instead.
+Migration rules: **never lower the version**, never edit a shipped `step(n)` block, and add `if (step(2))` blocks instead. Verified in `knowledge/indexeddb-expert/examples/01`.
 
 ## 4. Transactions — the rules that bite
 
 - Modes: `readonly`, `readwrite`, and `versionchange` (upgrade only).
 - A transaction **auto-commits** once it has no pending requests and control returns to the event loop. "If you make a transaction and return to the event loop without using it then the transaction will become inactive."
-- ⇒ **Never `await` non-IndexedDB work** (`toBlob`, `fetch`, `setTimeout`, worker messages) in the middle of a transaction. You'll get `TransactionInactiveError`. Prepare the Blob and record **first**, then open the transaction and issue all requests synchronously.
+- ⇒ **Never `await` non-IndexedDB work** (`toBlob`, `fetch`, `setTimeout`, worker messages) in the middle of a transaction. Verified in Chromium: you get `InvalidStateError` ("transaction has finished") or `TransactionInactiveError`, and the write is lost. Prepare the Blob and record **first**, then open the transaction and issue all requests synchronously.
 - Listen to `tx.oncomplete` (data is durable), `tx.onerror`, and `tx.onabort` (e.g. `QuotaExceededError`). Don't treat `request.onsuccess` as "saved". Wait for `complete`.
 - Keep transactions short and scoped to the stores you touch.
 

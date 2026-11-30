@@ -22,7 +22,7 @@ video.srcObject = stream; video.muted = true; video.playsInline = true; await vi
 - The prompt may never be answered. Show "Waiting for permission…" and keep the rest of the UI usable.
 
 ## Errors → messages (copy owned by Wren)
-`NotAllowedError` (denied / http / policy) · `NotFoundError` (no camera) · `NotReadableError` (**camera busy in another app**) · `OverconstrainedError` (retry with `{video:true}`) · `SecurityError` · `AbortError` · `TypeError` (insecure context).
+`NotAllowedError` (denied / http / policy) · `NotSupportedError` (seen in headless Chromium; not in MDN's list, so always map unknown names to a generic error) · `NotFoundError` (no camera) · `NotReadableError` (**camera busy in another app**) · `OverconstrainedError` (retry with `{video:true}`) · `SecurityError` · `AbortError` · `TypeError` (insecure context).
 
 ## Privacy
 - `audio: false` always. Stop tracks on Stop and on `pagehide`. Explain the browser's camera indicator to the user.

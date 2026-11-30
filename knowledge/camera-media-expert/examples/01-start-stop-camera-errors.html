@@ -1,0 +1,54 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Camera start/stop + error mapping</title>
+<!-- Example 01 — getUserMedia with `ideal` constraints, real size from the track, stop() turns the camera off,
+     and every DOMException mapped to an app state (copy comes from Wren's deck).
+     Run (Chromium fake camera): node knowledge/_tools/run-browser-examples.mjs knowledge/camera-media-expert/examples/01-start-stop-camera-errors.html
+     Sources: https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia
+              https://developer.mozilla.org/en-US/docs/Web/API/MediaStreamTrack
+              https://webrtc.github.io/webrtc-org/testing/  (fake device flags) -->
+<video id="v" muted playsinline></video>
+<script>
+const ERROR_TO_STATE = {
+  NotAllowedError: 'CameraDenied',        // user/browser denied, http://, or Permissions-Policy
+  NotFoundError: 'NoCamera',
+  NotReadableError: 'CameraBusy',         // usually another app is using the camera
+  OverconstrainedError: 'Overconstrained', // retry with { video: true }
+  SecurityError: 'CameraDenied',
+  AbortError: 'CameraBusy',
+  TypeError: 'InsecureContext',
+};
+async function startCamera(video, constraints = { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 15, max: 30 }, facingMode: 'user' }) {
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    const e = new Error('Camera requires HTTPS or localhost'); e.name = 'TypeError'; throw e;
+  }
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: constraints });
+  video.srcObject = stream;
+  await new Promise(r => (video.onloadedmetadata = r));
+  await video.play();
+  return stream;
+}
+const stopCamera = (stream) => stream?.getTracks().forEach(t => t.stop());
+const toState = (err) => ERROR_TO_STATE[err.name] ?? 'CameraError';
+
+(async () => {
+  const video = document.getElementById('v');
+  const details = { secure: window.isSecureContext };
+  const stream = await startCamera(video);
+  const track = stream.getVideoTracks()[0];
+  const s = track.getSettings();
+  details.settings = { width: s.width, height: s.height, frameRate: s.frameRate };
+  details.videoSize = [video.videoWidth, video.videoHeight];      // read the REAL size; `ideal` is only a preference
+  details.audioTracks = stream.getAudioTracks().length;
+  stopCamera(stream);
+  details.readyStateAfterStop = track.readyState;                  // 'ended' → device released, indicator off
+
+  try { await startCamera(video, { width: { exact: 99999 } }); details.over = 'no error?'; }
+  catch (e) { details.over = { name: e.name, constraint: e.constraint, state: toState(e) }; }
+
+  const pass = details.secure && details.videoSize[0] > 0 && details.videoSize[0] === s.width && details.audioTracks === 0
+    && details.readyStateAfterStop === 'ended' && details.over.name === 'OverconstrainedError'
+    && details.over.constraint === 'width' && details.over.state === 'Overconstrained';
+  window.__result = { pass, details };
+})().catch(e => { window.__result = { pass: false, details: `${e.name}: ${e.message}` }; });
+</script>

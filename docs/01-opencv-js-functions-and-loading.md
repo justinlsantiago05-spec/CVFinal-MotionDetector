@@ -173,7 +173,9 @@ How it works: the build is Emscripten `MODULARIZE=1` with `EXPORT_NAME='cv'`, wr
 function cvReady(timeoutMs = 30000) {
   return new Promise((resolve, reject) => {
     const t = setTimeout(() => reject(new Error('OpenCV.js load timeout')), timeoutMs);
-    const done = (c) => { clearTimeout(t); self.cv = c; resolve(c); };
+    // Strip the legacy Emscripten Module.then (present in prebuilt builds, e.g. 4.12): resolving a Promise
+    // with an object that has .then makes the engine call it forever and the page/worker hangs.
+    const done = (c) => { clearTimeout(t); if (typeof c.then === 'function') delete c.then; self.cv = c; resolve(c); };
     let c = self.cv;
     if (!c) return reject(new Error('opencv.js not loaded (404? wrong path?)'));
     if (c instanceof Promise) return c.then(done, reject);
@@ -182,7 +184,9 @@ function cvReady(timeoutMs = 30000) {
   });
 }
 ```
-Pitfall: setting `cv.onRuntimeInitialized` **after** the runtime already initialized never fires, and the app hangs on "Loading…". Always check `cv.Mat` first, and always use a timeout. Show the loading state in the UI: `getVersionString?.()` once ready.
+Pitfalls (both verified in Chromium):
+- Setting `cv.onRuntimeInitialized` **after** the runtime already initialized never fires, and the app hangs on "Loading…". Always check `cv.Mat` first, and always use a timeout.
+- Prebuilt opencv.js (e.g. 4.12 from npm, our CDN fallback B) defines a legacy `Module.then`. **Never `return cv` from an async function, `await cv`, or `resolve(cv)` while `cv.then` exists.** The engine treats it as a thenable and loops forever, and the tab freezes. Delete `cv.then` first, as above. Show the loading state in the UI: `getVersionString?.()` once ready.
 
 In this app opencv.js is loaded **inside the worker** with `importScripts('/vendor/opencv-4.13.0/opencv.js')` (classic worker — see doc 02), not on the page.
 

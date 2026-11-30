@@ -1,0 +1,65 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Frame pump: one frame in flight</title>
+<!-- Example 02 — the main-thread frame pump from CLAUDE.md contracts:
+       requestVideoFrameCallback (setTimeout fallback) → throttle to target fps → if !busy:
+       createImageBitmap(video, {resizeWidth:320, resizeHeight:240}) → postMessage(…, [bitmap]) (transfer).
+     The worker here is deliberately SLOW (~120 ms/frame) to prove frames are DROPPED, never queued,
+     and the watchdog would see a reply for every frame sent.
+     Run: node knowledge/_tools/run-browser-examples.mjs knowledge/camera-media-expert/examples/02-frame-pump-one-in-flight.html
+     Sources: https://developer.mozilla.org/en-US/docs/Web/API/HTMLVideoElement/requestVideoFrameCallback
+              https://developer.mozilla.org/en-US/docs/Web/API/Window/createImageBitmap
+              https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API/Transferable_objects -->
+<video id="v" muted playsinline></video>
+<script>
+const workerSrc = `
+  const off = new OffscreenCanvas(320, 240), ctx = off.getContext('2d', { willReadFrequently: true });
+  onmessage = ({ data }) => {
+    try {
+      ctx.drawImage(data.bmp, 0, 0); const size = [data.bmp.width, data.bmp.height]; data.bmp.close();
+      const px = ctx.getImageData(0, 0, 320, 240).data.length;
+      const until = performance.now() + 120; while (performance.now() < until) {}   // simulate slow OpenCV work
+      postMessage({ type: 'result', t: data.t, size, px });
+    } catch (e) { postMessage({ type: 'error', message: String(e) }); }               // always reply
+  };`;
+
+function createPump({ video, worker, width = 320, height = 240, fps = 15, onResult }) {
+  let busy = false, running = false, lastSend = 0, inFlightMax = 0, inFlight = 0;
+  const stats = { sent: 0, replies: 0, dropped: 0 };
+  worker.onmessage = ({ data }) => { busy = false; inFlight--; stats.replies++; onResult?.(data); };
+  const schedule = () => ('requestVideoFrameCallback' in video) ? video.requestVideoFrameCallback(tick) : setTimeout(tick, 1000 / fps);
+  async function tick() {
+    if (!running) return;
+    const now = performance.now();
+    if (busy) stats.dropped++;
+    else if (now - lastSend >= 1000 / fps && video.readyState >= 2) {
+      busy = true; lastSend = now; inFlight++; inFlightMax = Math.max(inFlightMax, inFlight);
+      const bmp = await createImageBitmap(video, { resizeWidth: width, resizeHeight: height });
+      worker.postMessage({ type: 'frame', bmp, t: now }, [bmp]);          // transfer, zero-copy
+      stats.sent++;
+    }
+    schedule();
+  }
+  return { start() { running = true; schedule(); }, stop() { running = false; }, stats, get inFlightMax() { return inFlightMax; } };
+}
+
+(async () => {
+  const video = document.getElementById('v');
+  video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
+  await video.play();
+  const worker = new Worker(URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' })));
+  let lastResult = null;
+  const pump = createPump({ video, worker, fps: 30, onResult: r => (lastResult = r) });
+  pump.start();
+  await new Promise(r => setTimeout(r, 2500));
+  pump.stop();
+  await new Promise(r => setTimeout(r, 300));                       // let the last reply arrive
+  video.srcObject.getTracks().forEach(t => t.stop()); worker.terminate();
+
+  const details = { ...pump.stats, inFlightMax: pump.inFlightMax, workerSawSize: lastResult?.size, pixelsBytes: lastResult?.px,
+                    usedRVFC: 'requestVideoFrameCallback' in video };
+  const pass = details.inFlightMax === 1 && details.sent === details.replies && details.dropped > 0
+    && details.sent >= 10 && details.sent <= 25 && String(details.workerSawSize) === '320,240' && details.pixelsBytes === 320 * 240 * 4;
+  window.__result = { pass, details };
+})().catch(e => { window.__result = { pass: false, details: `${e.name}: ${e.message}` }; });
+</script>

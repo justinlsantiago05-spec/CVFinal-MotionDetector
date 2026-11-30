@@ -15,7 +15,7 @@ Source: `docs/expert-roster.md` §3 and §4. The project rules are in `CLAUDE.md
 - `history`: keyPath `id`, autoIncrement; index `startedAt`. `{id, startedAt, endedAt, eventCount, avgFps}`, keep the last 200.
 
 ## Open correctly
-- `indexedDB.open('motion-detector', 1)`. Stores and indexes are created **only** in `onupgradeneeded`, gated by `if (e.oldVersion < 1) {…}`. Future changes go in `if (oldVersion < 2)` blocks. Never edit shipped blocks or lower the version.
+- `indexedDB.open('motion-detector', 1)`. Stores and indexes are created **only** in `onupgradeneeded`, gated by `const step = n => e.oldVersion < n && n <= e.newVersion`. Use `if (step(1)) {…}` now and `if (step(2))` for future changes. Gating on `oldVersion` alone breaks when an intermediate version is opened (verified: `ConstraintError` → upgrade aborted, `knowledge/indexeddb-expert/examples/01`). Never edit shipped steps or lower the version.
 - `onblocked` → banner "Close other tabs of this app".
 - On success: `db.onversionchange = () => { db.close(); banner('Updated in another tab — reload') }` and `db.onclose = …`.
 - **8 s open timeout** → reject with a clear error (the health panel shows "DB blocked").

@@ -1,0 +1,16 @@
+# Example 01 — the project's Netlify config (pure static site, decision A + B).
+# Copy to the repo root as /netlify.toml. Headers live in public/_headers (per-deploy file, one place only).
+# Sources: https://docs.netlify.com/build/configure-builds/file-based-configuration/
+#          https://docs.netlify.com/manage/routing/headers/
+#          https://docs.netlify.com/manage/routing/redirects/rewrites-proxies/  (shadowing, SPA rule)
+
+[build]
+  publish = "public"
+  # No `command`: files are deployed exactly as committed (plain HTML/CSS/ES modules + vendored opencv.js).
+
+# Intentionally NO [[redirects]] block and NO `/* /index.html 200` rule:
+#   - this is a single page, so there is nothing to rewrite;
+#   - a catch-all would answer a missing /vendor/opencv-4.13.0/opencv.js with index.html (text/html).
+#     The worker's importScripts then fails with NetworkError and silently falls back to the CDN (B),
+#     hiding a broken self-hosted deploy. Let missing files 404 instead.
+# Intentionally NO Functions / Edge Functions (architecture guardrail: browser-only).

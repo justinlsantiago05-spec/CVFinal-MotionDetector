@@ -1,0 +1,56 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Worker A/B opencv.js loading</title>
+<!-- Example 03 (page side) — proves the A/B bootstrap in a real classic worker:
+       case 1: A loads              → source "self"
+       case 2: A is a 404           → importScripts throws NetworkError → B loads → source "cdn"
+       case 3: A returns HTML with Content-Type text/html (what a Netlify SPA rewrite does) → importScripts'
+               strict MIME check → NetworkError (NOT SyntaxError) → B → "cdn"
+       case 4: A returns HTML mislabeled as text/javascript → SyntaxError → B → "cdn"
+     and that a transferred ArrayBuffer is detached on the sender (byteLength 0) and processed by OpenCV.
+     Run: OPENCV_JS=/path/to/opencv.js node knowledge/_tools/run-browser-examples.mjs \
+            knowledge/webassembly-expert/examples/03-worker-opencv-a-b-fallback/index.html
+     (/__opencv.js stands in for both the self-hosted file and the CDN copy in this offline test.) -->
+<script>
+function spawn(a, b) {
+  const w = new Worker(`cv-worker.js?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`);   // classic worker (no type:'module')
+  const next = () => new Promise((res, rej) => {
+    const t = setTimeout(() => rej(new Error('watchdog: no reply in 45 s')), 45000);
+    w.onmessage = e => { clearTimeout(t); res(e.data); };
+    w.onerror = e => { clearTimeout(t); rej(new Error(e.message)); };
+  });
+  return { w, next };
+}
+(async () => {
+  const details = {};
+  const cases = [['self', '/__opencv.js', '/__opencv.js'],
+                 ['404→cdn', '/does-not-exist/opencv.js', '/__opencv.js'],
+                 ['html→cdn', '/knowledge/webassembly-expert/examples/02-streaming-mime.html', '/__opencv.js'],
+                 ['html-as-js→cdn', '/knowledge/webassembly-expert/examples/02-streaming-mime.html?ct=text/javascript', '/__opencv.js']];
+  for (const [name, a, b] of cases) {
+    const { w, next } = spawn(a, b);
+    const ready = await next();
+    details[name] = { type: ready.type, source: ready.source, loadError: ready.loadError?.split(':')[0] ?? null };
+    w.terminate();
+  }
+  // frame transfer + processing in the worker
+  const { w, next } = spawn('/__opencv.js', '/__opencv.js');
+  await next();
+  w.postMessage({ type: 'init', w: 320, h: 240 }); await next();
+  const rgba = new Uint8ClampedArray(320 * 240 * 4).fill(255);
+  w.postMessage({ type: 'frame', buffer: rgba.buffer }, [rgba.buffer]);     // transfer, zero-copy
+  details.senderByteLengthAfterTransfer = rgba.byteLength;                   // 0 = detached
+  details.frame = await next();
+  w.postMessage({ type: 'frame', buffer: new ArrayBuffer(320 * 240 * 4 + 4) }); // wrong size → RangeError → worker must still reply
+  details.badFrame = (await next()).type;
+  w.postMessage({ type: 'stop' }); details.stop = await next();
+  w.terminate();
+
+  const pass = details.self.source === 'self' && details['404→cdn'].source === 'cdn' && details['404→cdn'].loadError === 'NetworkError'
+    && details['html→cdn'].source === 'cdn' && details['html→cdn'].loadError === 'NetworkError'
+    && details['html-as-js→cdn'].source === 'cdn' && details['html-as-js→cdn'].loadError === 'SyntaxError'
+    && details.senderByteLengthAfterTransfer === 0 && details.frame.nonZero === 320 * 240
+    && details.badFrame === 'error' && details.stop.deleted === true;
+  window.__result = { pass, details };
+})().catch(e => { window.__result = { pass: false, details: String(e) }; });
+</script>

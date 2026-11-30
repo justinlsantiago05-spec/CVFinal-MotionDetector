@@ -25,7 +25,7 @@ Source: `docs/expert-roster.md` §3 and §4. The project rules are in `CLAUDE.md
 3. Start camera → `Watching`; motion fixture → at least one box drawn and the `Motion` state.
 4. Events saved respect the cooldown. The library renders newest first.
 5. Sliders change behavior (sensitivity 1 → no event on the subtle fixture; 100 → event).
-6. Permission denied (launch without the fake-ui flag, or deny via context) → `CameraDenied` copy.
+6. Permission denied → `CameraDenied` copy. Verified: headless Chromium without the fake-ui flag gives `NotSupportedError`, and `grantPermissions`, CDP deny and `--deny-permission-prompts` don't produce a denial. **Stub it** with `page.addInitScript(() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('x','NotAllowedError')) })` (`knowledge/qa-test-engineer/examples/01`).
 7. axe scan of each state (see `accessibility-wcag-hig`).
 
 ## Unit tests

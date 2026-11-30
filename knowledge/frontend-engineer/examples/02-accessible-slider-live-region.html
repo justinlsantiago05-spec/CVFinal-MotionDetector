@@ -1,0 +1,76 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Accessible sliders + live region</title>
+<!-- Example 02 — the Sensitivity / Minimum size sliders done right:
+       * native <input type="range"> with a <label> and a visible <output>
+       * aria-valuetext updated on every `input` ("Minimum size 1.0 percent of frame")
+       * settings posted to the worker immediately on `input`, but persisted (IndexedDB) DEBOUNCED 300 ms
+       * a polite live region (present in the initial markup) announces STATE changes only, never every frame
+     Run: node knowledge/_tools/run-browser-examples.mjs knowledge/frontend-engineer/examples/02-accessible-slider-live-region.html
+     Sources: https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Guides/Live_regions
+              https://developer.apple.com/design/human-interface-guidelines/sliders
+              https://developer.apple.com/design/human-interface-guidelines/accessibility -->
+<label for="sens">Sensitivity</label>
+<input id="sens" type="range" min="1" max="100" step="1" value="50">
+<output id="sensOut" for="sens">50</output>
+<label for="minsize">Minimum size</label>
+<input id="minsize" type="range" min="0.1" max="10" step="0.1" value="1">
+<output id="minOut" for="minsize">1.0 % of frame</output>
+<!-- live region must exist (and be empty) BEFORE we update it -->
+<div id="status" role="status" aria-live="polite"></div>
+<script>
+// Look elements up explicitly. Never rely on id-named globals: `window.status` is a built-in string property,
+// so `status` would NOT be the <div id="status"> (verified — MutationObserver.observe throws).
+const $ = (id) => document.getElementById(id);
+const sens = $('sens'), sensOut = $('sensOut'), minsize = $('minsize'), minOut = $('minOut'), statusEl = $('status');
+const workerMessages = [], saves = [];
+const fakeWorker = { postMessage: (m) => workerMessages.push(m) };
+const fakeDb = { saveSettings: (s) => saves.push(s) };
+
+function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+// Merge pending changes: a debounced save of only the LAST argument would drop the other slider's value
+// (verified: without merging, sensitivity=60 was lost when minSize changed within 300 ms).
+let pending = {};
+const flush = debounce(() => { fakeDb.saveSettings(pending); pending = {}; }, 300);
+const persist = (partial) => { Object.assign(pending, partial); flush(); };
+
+function bindSlider(input, output, { key, text }) {
+  const update = () => {
+    const v = input.valueAsNumber;
+    output.textContent = text.short(v);
+    input.setAttribute('aria-valuetext', text.long(v));
+    fakeWorker.postMessage({ type: 'settings', settings: { [key]: v } });   // live effect
+    persist({ [key]: v });                                                  // durable, debounced
+  };
+  input.addEventListener('input', update);
+  update();
+}
+bindSlider(sens, sensOut, { key: 'sensitivity', text: { short: v => `${v}`, long: v => `Sensitivity ${v} of 100` } });
+bindSlider(minsize, minOut, { key: 'minSizePct', text: { short: v => `${v.toFixed(1)} % of frame`, long: v => `Minimum size ${v.toFixed(1)} percent of frame` } });
+
+let lastAnnounced = null;
+function announce(state, text) { if (state === lastAnnounced) return; lastAnnounced = state; statusEl.textContent = text; }
+
+(async () => {
+  await new Promise(r => setTimeout(r, 350)); saves.length = 0; workerMessages.length = 0;  // ignore initial sync
+  for (let v = 51; v <= 60; v++) { sens.value = v; sens.dispatchEvent(new Event('input')); }  // fast drag
+  minsize.value = 2.5; minsize.dispatchEvent(new Event('input'));
+  const savesRightAway = saves.length;
+  await new Promise(r => setTimeout(r, 400));
+  // state announcements: 30 "watching" frames + 1 motion → only 2 announcements
+  const announcements = [];
+  new MutationObserver((recs) => recs.forEach(r => r.addedNodes.length && announcements.push(r.addedNodes[0].textContent))).observe(statusEl, { childList: true, characterData: true, subtree: true });
+  for (let i = 0; i < 30; i++) announce('Watching', 'Watching for motion');
+  await new Promise(r => setTimeout(r, 50));      // separate ticks: same-tick updates may be coalesced by AT
+  announce('Motion', 'Motion detected. Event saved.');
+  await new Promise(r => setTimeout(r, 50));
+
+  const details = { workerMessages: workerMessages.length, savesRightAway, savesAfterDebounce: saves.length, lastSave: saves.at(-1),
+                    sensValueText: sens.getAttribute('aria-valuetext'), minValueText: minsize.getAttribute('aria-valuetext'),
+                    labelled: [...document.querySelectorAll('input')].every(i => i.labels.length === 1), announcements };
+  const pass = details.workerMessages === 11 && savesRightAway === 0 && details.savesAfterDebounce === 1
+    && details.lastSave.minSizePct === 2.5 && details.lastSave.sensitivity === 60 && details.sensValueText === 'Sensitivity 60 of 100'
+    && details.minValueText === 'Minimum size 2.5 percent of frame' && details.labelled && announcements.length === 2;
+  window.__result = { pass, details };
+})();
+</script>

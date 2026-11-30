@@ -1,0 +1,43 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>CSP vs WebAssembly / OpenCV.js</title>
+<!-- Example 01 — which Content-Security-Policy lets OpenCV.js run? Each probe is an iframe whose document is
+     served with a different CSP header; it reports whether Wasm compiles and whether opencv.js works.
+     Run: OPENCV_JS=/path/to/opencv.js node knowledge/_tools/run-browser-examples.mjs \
+            knowledge/privacy-security-reviewer/examples/01-csp-wasm/index.html
+     Sources: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/script-src
+              https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/worker-src -->
+<script>
+const POLICIES = {
+  strict:         "default-src 'self'; script-src 'self'",
+  wasmOnly:       "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'",
+  wasmPlusEval:   "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'",
+  // The policy the project ships (see security-headers-csp skill): adds connect-src data: for the single-file build
+  project:        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' https://cdn.jsdelivr.net; " +
+                  "worker-src 'self'; connect-src 'self' data: https://cdn.jsdelivr.net; img-src 'self' blob: data:; " +
+                  "media-src 'self' blob: mediastream:; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'",
+};
+const probes = [];
+for (const [label, csp] of Object.entries(POLICIES)) for (const mode of ['wasm', 'opencv']) probes.push({ label, csp, mode });
+const results = {};
+window.addEventListener('message', (e) => {
+  const key = `${e.data.label}/${e.data.mode}`;
+  if (results[key]) return;                                   // first report wins
+  results[key] = { ok: e.data.ok, ...(e.data.error ? { error: e.data.error } : {}), violations: e.data.violations.length };
+  if (Object.keys(results).length === probes.length) finish();
+});
+for (const p of probes) {
+  const f = document.createElement('iframe');
+  f.src = `inner.html?mode=${p.mode}&label=${p.label}&csp=${encodeURIComponent(p.csp)}`;
+  document.documentElement.append(f);   // script runs before <body> exists
+}
+function finish() {
+  // Verified in Chromium with the prebuilt single-file opencv.js:
+  //  * plain Wasm needs 'wasm-unsafe-eval'
+  //  * opencv.js ALSO needs 'unsafe-eval' (its Embind glue evaluates strings → EvalError otherwise)
+  //  * the single-file build fetch()es its embedded data:application/octet-stream;base64 Wasm → connect-src must allow data:
+  const pass = results['strict/wasm'].ok === false && results['wasmOnly/wasm'].ok === true
+    && results['wasmOnly/opencv'].ok === false && results['project/opencv'].ok === true && results['project/wasm'].ok === true;
+  window.__result = { pass, details: results };
+}
+</script>

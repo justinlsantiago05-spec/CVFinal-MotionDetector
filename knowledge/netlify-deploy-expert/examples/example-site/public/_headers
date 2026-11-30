@@ -1,0 +1,24 @@
+# Example 01 — public/_headers for the motion detector (must live in the publish directory).
+# Rules are additive: every matching path block contributes its headers.
+# Sources: https://docs.netlify.com/manage/routing/headers/
+#          https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Permissions-Policy
+#          https://developer.mozilla.org/en-US/docs/WebAssembly/Reference/JavaScript_interface/instantiateStreaming_static
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  X-Frame-Options: DENY
+  Permissions-Policy: camera=(self), microphone=(), geolocation=()
+  # CSP verified in Chromium (knowledge/privacy-security-reviewer/examples/01-csp-wasm): opencv.js needs 'unsafe-eval'
+  # (Embind glue) and the single-file build fetches a data: URL (connect-src data:). Ship as Report-Only first.
+  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self'; connect-src 'self' data: https://cdn.jsdelivr.net; img-src 'self' blob: data:; media-src 'self' blob: mediastream:; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
+
+# Versioned vendor folder → safe to cache forever. Never overwrite a file here; add a new versioned folder.
+/vendor/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Only needed if opencv is ever built with --disable_single_file (separate .wasm)
+/*.wasm
+  Content-Type: application/wasm
+
+# index.html, /js/*, /css/* keep Netlify's default (public, max-age=0, must-revalidate + ETag) — no rule needed.

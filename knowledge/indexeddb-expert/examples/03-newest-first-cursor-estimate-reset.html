@@ -1,0 +1,62 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Newest-first listing, storage estimate, reset</title>
+<!-- Example 03 — listing the event library efficiently and resetting all data safely.
+       * index('timestamp').openCursor(null, 'prev') + stop after N  → newest N without loading everything
+       * navigator.storage.estimate() → { usage, quota } (estimates) for the health panel
+       * resetAllData(): close OUR connection first, then deleteDatabase (our own open connection would block it)
+     Run: node knowledge/_tools/run-browser-examples.mjs knowledge/indexeddb-expert/examples/03-newest-first-cursor-estimate-reset.html
+     Sources: https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Using_IndexedDB  (cursors, 'prev')
+              https://developer.mozilla.org/en-US/docs/Web/API/StorageManager/estimate
+              https://developer.mozilla.org/en-US/docs/Web/API/IDBFactory/deleteDatabase -->
+<script>
+const NAME = 'kb-example-03';
+const reqP = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+
+function openDB() {
+  const req = indexedDB.open(NAME, 1);
+  req.onupgradeneeded = () => req.result.createObjectStore('events', { keyPath: 'id', autoIncrement: true })
+                                        .createIndex('timestamp', 'timestamp');
+  return reqP(req);
+}
+function listNewest(db, limit) {
+  return new Promise((resolve, reject) => {
+    const out = [];
+    const req = db.transaction('events').objectStore('events').index('timestamp').openCursor(null, 'prev');
+    req.onsuccess = () => {
+      const cur = req.result;
+      if (!cur || out.length >= limit) return resolve(out);
+      out.push({ id: cur.value.id, timestamp: cur.value.timestamp });
+      cur.continue();
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+function resetAllData(db) {
+  db.close();                                               // otherwise OUR connection blocks the delete
+  return new Promise((resolve, reject) => {
+    const r = indexedDB.deleteDatabase(NAME);
+    r.onsuccess = () => resolve('deleted');
+    r.onerror = () => reject(r.error);
+    r.onblocked = () => resolve('blocked: close other tabs');
+  });
+}
+
+(async () => {
+  let db = await openDB();
+  const tx = db.transaction('events', 'readwrite');
+  // insert out of timestamp order on purpose: the index, not insertion order, defines "newest"
+  for (const ts of [5, 1, 9, 3, 7, 2, 8]) tx.objectStore('events').add({ timestamp: ts, blob: new Blob(['x'.repeat(1000)]) });
+  await new Promise(r => tx.oncomplete = r);
+
+  const newest3 = await listNewest(db, 3);
+  const est = await navigator.storage.estimate();
+  const resetResult = await resetAllData(db);
+  const dbs = (await indexedDB.databases()).map(d => d.name);
+
+  const details = { newest3Timestamps: newest3.map(e => e.timestamp), usageBytes: est.usage, quotaMB: Math.round(est.quota / 1048576),
+                    resetResult, stillExists: dbs.includes(NAME) };
+  const pass = details.newest3Timestamps.join() === '9,8,7' && est.quota > 0 && resetResult === 'deleted' && !details.stillExists;
+  window.__result = { pass, details };
+})().catch(e => { window.__result = { pass: false, details: String(e) }; });
+</script>

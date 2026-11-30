@@ -1,0 +1,94 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Save motion events: Blob + cooldown + keep newest 50</title>
+<!-- Example 02 — the project's saveMotionEvent():
+       1. cooldown check FIRST (no work during cooldown)
+       2. build the JPEG Blob BEFORE opening the transaction (canvas.toBlob is async)
+       3. ONE readwrite tx over [events, settings]: add + persist lastEventAt + count + prune oldest to 50
+       4. resolve on tx.oncomplete (not request.onsuccess)
+     Also shows WHY step 2 matters: awaiting non-IDB work inside a transaction loses the write. Chrome throws
+     InvalidStateError ("transaction has finished") if it already auto-committed, or TransactionInactiveError
+     if it is still alive but inactive — either way nothing is written (verified in Chromium).
+     Run: node knowledge/_tools/run-browser-examples.mjs knowledge/indexeddb-expert/examples/02-save-event-blob-cooldown-keep-50.html
+     Sources: https://developer.mozilla.org/en-US/docs/Web/API/IDBTransaction
+              https://developer.mozilla.org/en-US/docs/Web/API/IDBObjectStore
+              https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Basic_Terminology  (Blobs can be stored)
+              https://developer.mozilla.org/en-US/docs/Web/API/HTMLCanvasElement/toBlob -->
+<canvas id="snap" width="640" height="480" hidden></canvas>
+<script>
+const NAME = 'kb-example-02', MAX_EVENTS = 50;
+const reqP = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+const txDone = (tx) => new Promise((res, rej) => {
+  tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error ?? new Error('aborted'));
+});
+function openDB() {
+  const req = indexedDB.open(NAME, 1);
+  req.onupgradeneeded = (e) => {
+    if (e.oldVersion < 1) {
+      const ev = req.result.createObjectStore('events', { keyPath: 'id', autoIncrement: true });
+      ev.createIndex('timestamp', 'timestamp');
+      req.result.createObjectStore('settings', { keyPath: 'key' });
+    }
+  };
+  return reqP(req);
+}
+
+let lastEventAt = 0;
+async function saveMotionEvent(db, event, makeSnapshotBlob, { cooldownMs = 10_000, now = Date.now() } = {}) {
+  if (now - lastEventAt < cooldownMs) return null;          // 1. cooldown first
+  lastEventAt = now;                                         //    set immediately → no double-save race
+  const snapshot = await makeSnapshotBlob();                 // 2. async work BEFORE the transaction
+  const tx = db.transaction(['events', 'settings'], 'readwrite');   // 3. one transaction
+  const events = tx.objectStore('events');
+  const addReq = events.add({ ...event, timestamp: now, snapshot });
+  tx.objectStore('settings').put({ key: 'lastEventAt', value: now });
+  events.count().onsuccess = (e) => {
+    let excess = e.target.result - MAX_EVENTS;
+    if (excess <= 0) return;
+    events.openCursor().onsuccess = (ev) => {               // ascending primary key = oldest first
+      const cur = ev.target.result;
+      if (cur && excess-- > 0) { cur.delete(); cur.continue(); }
+    };
+  };
+  await txDone(tx);                                          // 4. durable only after complete
+  return addReq.result;
+}
+
+function makeSnapshotBlob(i) {
+  const c = document.getElementById('snap'), ctx = c.getContext('2d');
+  ctx.fillStyle = `hsl(${i * 7 % 360} 60% 50%)`; ctx.fillRect(0, 0, 640, 480);
+  ctx.strokeStyle = '#ff3b30'; ctx.lineWidth = 3; ctx.strokeRect(100, 60, 70, 90);   // a "box"
+  return new Promise(r => c.toBlob(r, 'image/jpeg', 0.7));
+}
+
+(async () => {
+  await new Promise(r => { const q = indexedDB.deleteDatabase(NAME); q.onsuccess = q.onerror = r; });
+  const db = await openDB();
+  const t0 = 1_700_000_000_000;
+
+  // 65 events, 11 s apart (cooldown 10 s) → only newest 50 must remain
+  for (let i = 0; i < 65; i++) await saveMotionEvent(db, { motionPercent: 1 + i / 10, boxes: [{ x: 100, y: 60, width: 70, height: 90 }] },
+                                                     () => makeSnapshotBlob(i), { now: t0 + i * 11_000 });
+  const keys = await reqP(db.transaction('events').objectStore('events').getAllKeys());
+  // cooldown: a save 3 s after the last one is skipped
+  const skipped = await saveMotionEvent(db, { motionPercent: 9 }, () => makeSnapshotBlob(99), { now: t0 + 64 * 11_000 + 3_000 });
+  const newest = await reqP(db.transaction('events').objectStore('events').get(65));
+  const persisted = await reqP(db.transaction('settings').objectStore('settings').get('lastEventAt'));
+
+  // Anti-pattern: awaiting non-IDB work inside a transaction
+  let inactiveError = null;
+  const tx = db.transaction('events', 'readwrite');
+  await new Promise(r => setTimeout(r, 0));                 // e.g. `await canvas.toBlob(...)` here
+  try { tx.objectStore('events').add({ timestamp: 1 }); } catch (e) { inactiveError = e.name; }
+
+  db.close();
+  await new Promise(r => { const q = indexedDB.deleteDatabase(NAME); q.onsuccess = q.onerror = r; });
+  const details = { count: keys.length, oldestId: keys[0], newestId: keys.at(-1), skippedDuringCooldown: skipped === null,
+                    snapshotType: newest.snapshot.type, snapshotBytes: newest.snapshot.size, snapshotIsBlob: newest.snapshot instanceof Blob,
+                    lastEventAtPersisted: persisted.value === t0 + 64 * 11_000, inactiveError };
+  const pass = details.count === 50 && details.oldestId === 16 && details.newestId === 65 && details.skippedDuringCooldown
+    && details.snapshotIsBlob && details.snapshotType === 'image/jpeg' && details.snapshotBytes > 0 && details.snapshotBytes < 100_000
+    && details.lastEventAtPersisted && ['InvalidStateError', 'TransactionInactiveError'].includes(inactiveError);
+  window.__result = { pass, details };
+})().catch(e => { window.__result = { pass: false, details: String(e) }; });
+</script>

@@ -1,0 +1,51 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Snapshot with boxes → JPEG Blob</title>
+<!-- Example 03 — overlay scaling + event snapshot.
+       * boxes arrive in PROCESSING coordinates (320×240) → scale by videoWidth/320, videoHeight/240
+       * snapshot = full-res frame downscaled to 640 px wide + scaled boxes → canvas.toBlob('image/jpeg', 0.7)
+       * also a 160 px thumbnail; both are Blobs ready for db.saveMotionEvent (create them BEFORE the IDB tx)
+     Run: node knowledge/_tools/run-browser-examples.mjs knowledge/camera-media-expert/examples/03-snapshot-with-boxes.html
+     Sources: https://developer.mozilla.org/en-US/docs/Web/API/HTMLCanvasElement/toBlob
+              https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/drawImage -->
+<video id="v" muted playsinline></video>
+<script>
+function scaleBoxes(boxes, srcW, srcH, dstW, dstH) {
+  const sx = dstW / srcW, sy = dstH / srcH;
+  return boxes.map(b => ({ x: b.x * sx, y: b.y * sy, width: b.width * sx, height: b.height * sy }));
+}
+function drawBoxes(ctx, boxes) {
+  ctx.lineWidth = 3; ctx.strokeStyle = '#ff3b30';
+  for (const b of boxes) ctx.strokeRect(b.x, b.y, b.width, b.height);
+}
+async function captureSnapshot(video, boxes, srcW, srcH, { width = 640, quality = 0.7 } = {}) {
+  const c = document.createElement('canvas');
+  c.width = width; c.height = Math.round(width * video.videoHeight / video.videoWidth);
+  const ctx = c.getContext('2d');
+  ctx.drawImage(video, 0, 0, c.width, c.height);
+  drawBoxes(ctx, scaleBoxes(boxes, srcW, srcH, c.width, c.height));
+  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', quality));   // may be null on failure
+  if (!blob) throw new Error('toBlob returned null');
+  return { blob, width: c.width, height: c.height, ctx };
+}
+
+(async () => {
+  const video = document.getElementById('v');
+  video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false });
+  await video.play();
+  const boxes = [{ x: 96, y: 56, width: 79, height: 99 }];          // from the worker, at 320×240
+  const snap = await captureSnapshot(video, boxes, 320, 240);
+  const thumb = await captureSnapshot(video, boxes, 320, 240, { width: 160, quality: 0.6 });
+  // the box's top edge must be red in the snapshot (at scaled coordinates)
+  const scaled = scaleBoxes(boxes, 320, 240, snap.width, snap.height)[0];
+  const px = snap.ctx.getImageData(Math.round(scaled.x + scaled.width / 2), Math.round(scaled.y), 1, 1).data;
+  video.srcObject.getTracks().forEach(t => t.stop());
+
+  const details = { video: [video.videoWidth, video.videoHeight], snapshot: [snap.width, snap.height, snap.blob.type, snap.blob.size],
+                    thumb: [thumb.width, thumb.height, thumb.blob.size], scaledBox: scaled, edgePixelRGB: [px[0], px[1], px[2]] };
+  const pass = snap.width === 640 && snap.height === Math.round(640 * video.videoHeight / video.videoWidth)
+    && snap.blob.type === 'image/jpeg' && snap.blob.size > 0 && snap.blob.size < 100_000
+    && thumb.blob.size < snap.blob.size && px[0] > 200 && px[1] < 120 && px[2] < 120;
+  window.__result = { pass, details };
+})().catch(e => { window.__result = { pass: false, details: `${e.name}: ${e.message}` }; });
+</script>

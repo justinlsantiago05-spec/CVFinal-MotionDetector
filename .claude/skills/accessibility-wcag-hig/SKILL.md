@@ -12,7 +12,7 @@ Source: `docs/expert-roster.md` §3 and §4. The project rules are in `CLAUDE.md
 ## Requirements (WCAG 2.2 AA + HIG)
 - **Keyboard:** everything reachable in a logical tab order. Space/Enter activate. Esc closes sheets. Focus is trapped in modal sheets and returned on close. `:focus-visible` rings ≥ 2 px.
 - **Sliders:** native `<input type="range">` with `<label>`, plus `aria-valuetext` ("Sensitivity 50 of 100", "Minimum size 1.0 percent of frame").
-- **Live announcements:** `<div aria-live="polite">` for state changes ("Watching", "Motion detected, event saved"). Never announce every frame; throttle to state changes.
+- **Live announcements:** `<div role="status" aria-live="polite">` present in the initial markup, for state changes ("Watching", "Motion detected, event saved"). Never announce every frame; announce on state change only. Never set two messages in the same tick (they are coalesced; verified).
 - **Contrast:** text ≥ 4.5:1, UI glyphs ≥ 3:1, measured against worst-case camera backgrounds. Add tint or solid fallback.
 - **Images:** each snapshot has descriptive `alt`. Decorative icons get `aria-hidden="true"`.
 - **Motion & transparency:** honor `prefers-reduced-motion` and `prefers-reduced-transparency`. No flashing > 3 Hz.

@@ -18,7 +18,7 @@ Source: `docs/expert-roster.md` §3 and §4. The project rules are in `CLAUDE.md
 - Higher sensitivity → lower threshold → more pixels count as change.
 - Store **percent**, not pixels, so the setting is resolution-independent.
 - Send settings to the worker as `{type:'settings', settings:{sensitivity, minSizePct, mode}}` (contract in `CLAUDE.md`).
-- Persist to IndexedDB on **change/release**, debounced ~300 ms, not on every `input` event.
+- Persist to IndexedDB debounced ~300 ms, not on every `input` event. **Merge pending changes** (`Object.assign(pending, partial)`): a debounce that keeps only the last call lost the other slider's value (verified, `knowledge/frontend-engineer/examples/02`).
 
 ## UX copy (Wren)
 - Sensitivity: "Higher catches subtle movement but may react to lighting changes."

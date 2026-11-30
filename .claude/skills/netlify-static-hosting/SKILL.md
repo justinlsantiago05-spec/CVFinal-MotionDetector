@@ -16,7 +16,7 @@ Source: `docs/expert-roster.md` §3 and §4. The project rules are in `CLAUDE.md
 # no build command: static files deployed as-is
 ```
 - Put headers in **one** place (`public/_headers` or `[[headers]]` in `netlify.toml`). `_headers` must be inside the publish dir.
-- **No** `/* /index.html 200` rewrite. It would serve HTML for a missing `opencv.js` and break fallback detection with a `SyntaxError`. Let missing files 404 so the worker falls back to the CDN (B).
+- **No** `/* /index.html 200` rewrite. It would serve HTML (`text/html`) for a missing `opencv.js`. In the worker, `importScripts` then throws a `NetworkError` (strict MIME check, verified), so B still loads, but the failure is masked as "CDN fallback". Let missing files 404 so failures are honest and visible.
 - No Netlify Functions or Edge Functions (architecture guardrail).
 - HTTPS is automatic on production and deploy previews (required for `getUserMedia`).
 - Deploy previews are separate origins: separate camera permission and an empty IndexedDB. Mention this in PR test notes.

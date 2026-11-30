@@ -11,7 +11,7 @@ Source: `docs/expert-roster.md` §3 and §4. The project rules are in `CLAUDE.md
 
 ## Rules (MDN Using IndexedDB)
 - A transaction auto-commits when it has no pending requests and control returns to the event loop.
-- **Never `await` `toBlob`, `fetch`, timers or worker messages inside a transaction.** Prepare everything first (camera-media-expert hands `db.js` a finished Blob or a `makeSnapshotBlob()` that `db.js` awaits **before** opening the tx).
+- **Never `await` `toBlob`, `fetch`, timers or worker messages inside a transaction.** Verified in Chromium: the next request throws `InvalidStateError` ("transaction has finished") because it auto-committed, or `TransactionInactiveError` if it is still alive but inactive. Either way the write is lost (`knowledge/indexeddb-expert/examples/02`). Prepare everything first (camera-media-expert hands `db.js` a finished Blob or a `makeSnapshotBlob()` that `db.js` awaits **before** opening the tx).
 - Treat data as saved only on `tx.oncomplete`. Handle `onerror` and `onabort` (`tx.error?.name === 'QuotaExceededError'`).
 - Scope transactions to the stores you touch and keep them short.
 
