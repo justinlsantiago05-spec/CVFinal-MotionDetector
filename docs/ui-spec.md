@@ -53,7 +53,7 @@ Structure: `header > .site-nav` (in flow, `--nav-h` plus top safe area), then `m
 - Phone (below 1100 px), 6-column grid: row 1 Start/Stop (cols 1-3), Library (4-5), "i" (6, 44 x 44); row 2 the segmented mode toggle, full width; row 3 Sensitivity and Minimum size side by side. Height about 220 px. Each slider shows label, then its value, then the track.
 - Wide (1100 px and up): one row in the same order; bar max width 1080 px.
 - Slider hints (`<small>`) are visually hidden in the bar (they stay in the DOM for `aria-describedby`). While a slider has focus (keyboard or touch) the hint shows as an opaque card (`--surface`, not glass) just above the bar. Decision for Wren and Milo: the "Lower/Higher" end labels do not fit in the bar; put them in that hint text or drop them.
-- Toast: `.toast-region` is `position: fixed` with z-index 60, so it stays above sheets. It sits above the bar normally, and moves to the top of the screen while a sheet is open (otherwise the scrim would cover an Undo toast).
+- Toasts live inside the topmost open dialog (the shell moves `#toasts` there, because a modal makes the rest of the page inert and Undo must be clickable). In a dialog the region is `position: sticky; bottom: 16px`, centered, and the toast is opaque (`--surface`). Outside dialogs: `.toast-region` is `position: fixed` with z-index 60, so it stays above sheets. It sits above the bar normally, and moves to the top of the screen while a sheet is open (otherwise the scrim would cover an Undo toast).
 
 ## 4. Components
 | Component | Class / selector | Spec |
@@ -102,6 +102,8 @@ Focus: 3 px `--focus` outline, 2 px offset, on every control. Touch targets: all
 
 ## 7. Extra classes (beyond the contract and the shell)
 Styled and ready for Milo: `.status-detail` (message line under the pill, put it first inside `.banner-region` so it stacks with banners), `.stage-card` (the "Ready when you are" glass card on the stage; hide the bar's Start button while it shows so there is one primary action), `.link-btn` (Privacy details), `.skip-link`, `.banner-title` + `.banner-text` + `.banner-action` + `details` in a banner, `.field-hint` / `.field-error`, `.sheet.is-alert` (small centered confirm for delete and reset; actions stack, Delete on top), `dialog.sheet` with `::backdrop` (works with `showModal()`; `[hidden]` still wins for non-dialog sheets), `.link-list` (Resources links, 44 px tall), `.badge.is-bumped`, `--cooldown-progress`, `--bar-h`.
+
+`#overlay.is-warming` dims the boxes to 45 % opacity during warm-up. `.sheet-header` may hold Back (left, hidden by default), the title (fills the middle) and Done (right).
 
 ## 8. Verification (Phase 2 render pass)
 Rendered with Playwright (Chromium) at 360 x 740 and 1280 x 800, light and dark, for `/`, `/how-it-works.html`, `/resources.html`, with the library and health sheets open and injected motion/error/toast states. Screenshots in `.scratch/sable/` (git-ignored). Fixed after looking: `header` rule leaked onto `.sheet-header` (light band), slider value overlapping its label, segmented labels 36 px tall. Checked: no horizontal scroll at 320, 360, 390, 1280; every visible control 44 px or larger except the visually hidden radio inputs and static slider labels; weights 400/600 only; backdrop-filter `blur(24px) saturate(1.8)` computed.

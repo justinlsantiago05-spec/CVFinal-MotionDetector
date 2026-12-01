@@ -60,6 +60,7 @@ body > header { position: sticky; top: 0; z-index: 20; padding-top: env(safe-are
 }
 #video { background: var(--stage-bg); transition: filter var(--dur-med) var(--ease-out), opacity var(--dur-med) var(--ease-out); }
 #overlay { pointer-events: none; transition: opacity var(--dur-box) linear; }
+#overlay.is-warming { opacity: .45; }   /* boxes dimmed while the detector learns the scene (no alerts or saves) */
 .stage:has(.status-pill[data-state="paused"]) #video,
 .stage:has(.status-pill[data-state="stopped"]) #video,
 .stage:has(.status-pill[data-state="error"]) #video { filter: saturate(.3) brightness(.55); }
@@ -212,7 +213,7 @@ body > header { position: sticky; top: 0; z-index: 20; padding-top: env(safe-are
   .sheet { left: 50%; top: 50%; right: auto; bottom: auto; translate: -50% -50%; width: min(var(--sheet-max), calc(100% - 2 * var(--space-6))); max-height: 80dvh; border-radius: var(--radius-sheet); border-bottom: 1px solid var(--glass-stroke); }
 }
 .sheet-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-4); }
-.sheet-header h2 { font-size: var(--text-title); }
+.sheet-header h2 { flex: 1 1 auto; min-width: 0; font-size: var(--text-title); }   /* Back (when shown), title, Done: title takes the middle */
 .sheet-note { margin: 0 0 var(--space-4); font-size: var(--text-footnote); color: var(--text-2); }
 .sheet-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); margin-top: var(--space-5); }
 .sheet label { display: block; margin: var(--space-4) 0 var(--space-1); font-size: var(--text-footnote); font-weight: var(--weight-semibold); color: var(--text-2); }
@@ -316,3 +317,6 @@ dialog.sheet::backdrop { background: var(--scrim); }
 .banner-title { margin: 0; font-size: var(--text-body); font-weight: var(--weight-semibold); }
 .banner-title + .banner-text { margin-top: var(--space-1); font-size: var(--text-callout); color: var(--text-2); }
 .banner > .banner-title, .banner > .banner-text { grid-column: 2; }
+/* Toasts live inside the topmost open dialog (a modal makes the rest of the page inert, and Undo must stay clickable). */
+dialog .toast-region { position: sticky; z-index: 1; left: auto; top: auto; bottom: var(--space-4); translate: none; width: min(480px, 100%); margin: var(--space-4) auto 0; }
+dialog .toast { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }   /* no glass on the glass sheet */

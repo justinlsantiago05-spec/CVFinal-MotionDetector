@@ -171,7 +171,7 @@ export function createDetector({
   let useCdn = false;
   let source = null, version = null;
   let restarts = 0, lastRestartReason = null;
-  let fatalRestarts = [];     // timestamps, for the 3-in-60-s cap
+  let restartTimes = [];      // automatic restarts, for the 3-in-60-s storm guard
   let lastReplyAt = 0, nextDue = 0;
   let curSettings = settings;
   let loadTimer = 0, watchdogTimer = 0, timerId = 0, rvfcId = 0, stallTimer = 0, scheduled = false;
@@ -244,11 +244,30 @@ export function createDetector({
     if (running) schedule();
   }
 
-  function restartWorker(reason) {
+  /**
+   * Replace the worker. Automatic reasons (watchdog, fatal, worker.onerror/onmessageerror) share a
+   * storm guard: at most 3 restarts in 60 s (docs/02 §3 step 8); past that the pump stops and a fatal
+   * onError is sent so the UI can offer "Restart detector" (manual restart() clears the guard).
+   * `beforeRestart` runs only if the restart really happens. Returns false if the guard blocked it.
+   */
+  function restartWorker(reason, beforeRestart) {
+    if (reason === 'manual') restartTimes = [];
+    else {
+      const now = performance.now();
+      restartTimes = restartTimes.filter(t => now - t < FATAL_RESTART_WINDOW_MS);
+      if (restartTimes.length >= FATAL_RESTART_CAP) {
+        failed = true; killWorker();
+        safe(onError, { message: `The detector keeps failing (${reason}).`, fatal: true, stage: 'frame' });
+        return false;
+      }
+      restartTimes.push(now);
+    }
+    safe(beforeRestart);
     restarts++; lastRestartReason = reason;
     spawn();
     safe(onRestart, restarts, reason);
     if (running) schedule();
+    return true;
   }
 
   function onWorkerMessage(msg) {
@@ -276,8 +295,9 @@ export function createDetector({
         break;
       }
       case 'error':
-        // The worker replies to every frame, even on error: a stage:'frame' error is that reply.
-        if (msg.stage === 'frame' && busy) { busy = false; inflightT = null; clearTimeout(watchdogTimer); lastReplyAt = performance.now(); }
+        // The worker replies to every frame, even on error: an error IS the reply (docs/02 §3 step 4),
+        // so it frees the pump just like a result.
+        if (busy) { busy = false; inflightT = null; clearTimeout(watchdogTimer); lastReplyAt = performance.now(); }
         if (msg.fatal && msg.stage === 'load' && (msg.source ?? 'self') === 'self' && !useCdn) { switchToCdn(); break; }
         if (msg.fatal) { onFatalError(msg); break; }
         safe(onError, { message: msg.message, fatal: false, stage: msg.stage });
@@ -286,23 +306,14 @@ export function createDetector({
     }
   }
 
-  /** Fatal non-load error (Wasm abort, OOM): the worker cannot recover, so replace it (capped). */
+  /** Fatal non-load error (Wasm abort, OOM): the worker cannot recover, so replace it (storm-guarded). */
   function onFatalError(msg) {
-    const now = performance.now();
     if (msg.stage === 'load') {          // already on CDN (or the worker reported cdn): nothing left to try
       failed = true; ready = false; killWorker();
       safe(onError, { message: msg.message, fatal: true, stage: 'load' });
       return;
     }
-    fatalRestarts = fatalRestarts.filter(t => now - t < FATAL_RESTART_WINDOW_MS);
-    if (fatalRestarts.length >= FATAL_RESTART_CAP) {
-      failed = true; killWorker();
-      safe(onError, { message: `The detector keeps failing: ${msg.message}`, fatal: true, stage: msg.stage });
-      return;
-    }
-    fatalRestarts.push(now);
-    safe(onError, { message: msg.message, fatal: true, stage: msg.stage, recovering: true });
-    restartWorker('fatal');
+    restartWorker('fatal', () => safe(onError, { message: msg.message, fatal: true, stage: msg.stage, recovering: true }));
   }
 
   // ---- frame pump ----
@@ -412,7 +423,7 @@ export function createDetector({
     reset() { postReset(); },
     /** After a fatal load failure: retry with the PRIMARY source first. Not a restart (no count, no onRestart). */
     retryLoad() {
-      useCdn = false; failed = false; fatalRestarts = [];
+      useCdn = false; failed = false; restartTimes = [];
       if (!running) return;
       spawn();
       schedule();
