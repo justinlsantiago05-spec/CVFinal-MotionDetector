@@ -288,7 +288,8 @@ function startCooldown(ms) {
 // ---------- library (db.js adapter) ----------
 const library = createLibrary({
   list: async () => (db ? dbApi.listEvents(db, { limit: MAX_EVENTS }) : []),
-  removeMany: async (ids) => { if (db) await dbApi.deleteEvents(db, ids); },
+  remove: async (id) => { if (!db) return undefined; const rec = await dbApi.getEvent(db, id); await dbApi.deleteEvent(db, id); return rec; },
+  restore: async (rec) => { if (db) return dbApi.restoreEvent(db, rec); },
   rename: async (id, name) => { if (db) await dbApi.renameEvent(db, id, name); },
   onCount: (n) => {
     $('library-badge').textContent = String(Math.min(n, MAX_EVENTS));
@@ -386,6 +387,7 @@ async function startReset() {
   teardownCamera(); detector.stop(); $('health').close();
   if (RUNNING.includes(machine.state)) machine.send('STOP');                         // never say Watching/Motion with the camera off
   const handle = db; db = null; dbStatus = 'closed';
+  library.refresh();                                                                  // db is null: the library no longer shows old events
   const done = (r) => {
     if (r === 'deleted') { sessionStorage.setItem('reset-done', '1'); location.reload(); }
     else { resetQueued = false; showResetBlocked(); }      // 'error': Try again may start a fresh delete

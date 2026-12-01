@@ -12,7 +12,7 @@ export const dateOf = (t) => new Date(t).toLocaleString([], { dateStyle: 'medium
 export const fileStamp = (t) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}`; };
 
 /**
- * @param {{list: () => Promise<any[]>, get?: (id) => Promise<any>, removeMany: (ids) => Promise<void>, rename: (id, name) => Promise<void>, onCount: (n) => void, onStart: () => void}} source
+ * @param {{list: () => Promise<any[]>, get?: (id) => Promise<any>, remove: (id) => Promise<object|undefined> (deletes now, resolves the full record), restore: (record) => Promise<id>, rename: (id, name) => Promise<void>, onCount: (n) => void, onStart: () => void}} source
  *   event = db.js record {id, timestamp, name, motionPercent, thumb, result, original}; list() is newest first.
  */
 export function createLibrary(source) {
@@ -20,11 +20,10 @@ export function createLibrary(source) {
   const thumbUrls = new Map();
   let detailUrls = new Map();       // 'result' | 'original' -> url
   let current = null;               // event shown in detail
-  let pendingDelete = null;         // {ev, index, toast}
 
   function revokeAll(map) { for (const u of map.values()) URL.revokeObjectURL(u); map.clear(); }
 
-  const visible = () => events.filter((e) => !pendingDelete || e.id !== pendingDelete.ev.id);
+  const visible = () => events;
   const nameOf = (e) => e.name || fmt(COPY.library.defaultName, { time: timeOf(e.timestamp) });
 
   function render() {
@@ -124,32 +123,27 @@ export function createLibrary(source) {
   $('detail-download-result').addEventListener('click', () => download('result'));
   $('detail-download-original').addEventListener('click', () => download('original'));
 
-  // ---- delete: confirm -> hide now, delete when the undo toast ends (or when the page is hidden) ----
-  async function commitDelete() {
-    if (!pendingDelete) return;
-    const { ev } = pendingDelete; pendingDelete = null;
-    events = events.filter((e) => e.id !== ev.id);
-    await source.removeMany([ev.id]);
-  }
+  // ---- delete: immediate. The full record stays in memory for Undo (restoreEvent); nothing depends on a pagehide flush. ----
   $('detail-delete').addEventListener('click', () => {
     const e = current;
     confirmAlert(COPY.alerts.deleteEvent, $('detail-delete'), async () => {
-      await commitDelete();                                   // an earlier pending delete is final once another starts
-      pendingDelete = { ev: e };
+      let record;
+      try { record = await source.remove(e.id); } catch (err) { console.error('delete failed', err); return; }
+      events = events.filter((x) => x.id !== e.id);
       backToList({ focus: false });
-      render();
+      render();                                               // object URLs of the removed card are revoked here
       ($('event-grid').querySelector('button') ?? $('library-title')).focus();
       announce(COPY.announce.EventDeleted);
-      pendingDelete.toast = showToast(COPY.event.delete.done, {
+      showToast(COPY.event.delete.done, {
         duration: 8000, actionLabel: COPY.event.delete.undo,
-        onAction: () => { pendingDelete = null; render(); announce(COPY.event.delete.undone); showToast(COPY.event.delete.undone); },
-        onEnd: () => { commitDelete(); },
+        onAction: async () => {
+          try { await source.restore(record ?? e); await refresh(); } catch (err) { console.error('restore failed', err); return; }
+          announce(COPY.event.delete.undone); showToast(COPY.event.delete.undone);
+        },
+        onEnd: () => { record = null; },                      // the toast expired: drop the in-memory record
       });
     });
   });
-  // A pending delete is flushed, never dropped, when the page is hidden or closed.
-  addEventListener('pagehide', () => { commitDelete(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) commitDelete(); });
 
   $('library-empty-start').addEventListener('click', () => { closeDialog('library'); source.onStart(); });
 

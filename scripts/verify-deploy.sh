@@ -52,13 +52,16 @@ check     /                                  '^x-frame-options: DENY'           
 check     /js/cv-worker.js                   '^x-content-type-options: nosniff'                          'nosniff on worker'
 check     /vendor/opencv-4.12.0/opencv.js    '^x-content-type-options: nosniff'                          'nosniff on opencv'
 
-# CSP: Report-Only (not enforcing) with the required directives
-check     /                                  '^content-security-policy-report-only: '                    'CSP is Report-Only'
-check_not /                                  '^content-security-policy: '                                'no enforcing CSP yet'
-check     /                                  "^content-security-policy-report-only: .*script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net" 'script-src (unsafe-eval + wasm-unsafe-eval + CDN)'
+# CSP: ENFORCED (P5-N2). Report-Only must be gone, or it would silently replace enforcement.
+check     /                                  '^content-security-policy: '                               'CSP is enforced'
+check_not /                                  '^content-security-policy-report-only: '                    'no Report-Only CSP left'
+check     /                                  "^content-security-policy: .*script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net" 'script-src (unsafe-eval + wasm-unsafe-eval + CDN)'
 check     /                                  "connect-src 'self' data: https://cdn.jsdelivr.net"        'connect-src (data: for single-file opencv)'
 check     /                                  "worker-src 'self'"                                         'worker-src self'
 check     /                                  "object-src 'none'"                                         'object-src none'
+check     /                                  "base-uri 'none'"                                           'base-uri none'
+check     /                                  "form-action 'none'"                                        'form-action none'
+check     /                                  "frame-ancestors 'none'"                                    'frame-ancestors none'
 
 # Vendored opencv.js: self-hosted, JS MIME, immutable
 check     /vendor/opencv-4.12.0/opencv.js    '^HTTP/[0-9.]+ 200'                                         'opencv served (200, not a rewrite)'

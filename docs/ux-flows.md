@@ -140,7 +140,7 @@ The library is a `.sheet` (modal dialog) opened from the library button (visible
   2. On Delete, the card disappears and the detail closes (focus goes to the next card, or to the library heading if none).
   3. A toast "Event deleted" with **Undo** appears for **8 s**. The timer pauses while the toast is hovered or has focus. Announce: "Event deleted. Undo is available."
   4. Undo restores the same event in the same place; toast "Event restored".
-  5. Implementation hint: hide the card at once but call `deleteEvent` only when the toast ends, or on `pagehide` (a pending delete is flushed when the page is hidden or closed, never dropped), so Undo is exact (same id, same order). If a new event is saved meanwhile, the 50 limit still counts the hidden one.
+  5. Implementation (changed): Delete removes the event from the database at once and keeps the record in memory. **Undo** puts the same record back (same id, same order) from that copy. There is no deferred delete and no `pagehide` flush: if the page closes during the 8 s window, the event stays deleted, which is what the person chose. Only the most recent deletion can be undone.
   6. The deck says 8 s, not the 5 s in the example, for WCAG 2.2.1 (timing): people using a screen reader or switch need longer.
 - **Download:** saves a JPEG through a temporary object URL (revoked right after). File names: `motion-2026-12-01-14-03-22-result.jpg` and `...-original.jpg`. The name is built from the time, not the custom name, so it is always valid. Toast "Download started" (visual; no announce, the browser reports it).
 
@@ -212,7 +212,7 @@ Opened by the "i" button. Title "Detector status". Rows (technical names allowed
 - Event library (`12 of 50`)
 - Storage used (from the storage estimate)
 
-Then the **Your privacy** block (message and backup line), the Private-window note when it applies, **Restart detector**, **Reset app data**, and the "If something is stuck" steps. The privacy block is also reachable from the Ready card ("Privacy details").
+Then the **Your privacy** block (message and backup line), the always-visible private-window line (`health.privacy.privateWindow`), **Restart detector**, **Reset app data**, and the "If something is stuck" steps. The privacy block is also reachable from the Ready card ("Privacy details").
 
 ### 2.8 Pages and navigation
 
@@ -251,7 +251,7 @@ Sliders and mode toggle are usable before the camera starts (they only set value
 - **Announcing errors:** join title and message into one string without adding a second full stop. When the user presses Try again and the same error returns, announce it again (`repeat: true`); otherwise the press gives no feedback.
 - **Focus after a banner or link disappears:** Cancel (RequestingCamera) moves focus to **Start camera** on the Ready card. A successful Try again (or Start after CameraLost) moves focus to **Stop camera** if the focused element was removed. Focus must never fall back to `<body>`.
 - **Motion re-entry:** the pill may leave Motion only after the detector has been calm for about 1 second. A one-frame gap must not produce a second "Motion detected." inside the same cooldown.
-- **Info banners that never expire (Incognito)** need a **Close** button and must not block the queue of other info banners such as DetectorRestarted.
+- **Incognito banner is a hint only.** The browser quota guess is unreliable and may never fire, so the always-visible `health.privacy.privateWindow` line carries the promise. If the hint banner does show, it needs a **Close** button and must not block the queue of other info banners such as DetectorRestarted.
 - **Reset app data** sends `STOP` (state Stopped) as soon as the camera is torn down, and keeps Start disabled until the page reloads. The pill must never say Watching or Motion while the camera is off.
 - **Event card accessible name** must contain all the visible text (WCAG 2.5.3): include the motion size, for example "{name}, {date}, {pct} % of frame", or show less visible text.
 - **Plural:** use `controls.library.ariaOne` when n is 1.
@@ -403,6 +403,7 @@ The linter passes on this exact JSON (`node knowledge/ux-designer-apple-hig/exam
     "privacy": {
       "title": "Your privacy",
       "message": "Video and snapshots never leave this device.",
+      "privateWindow": "In a private window, events are kept only while it is open.",
       "stored": "Each event saves the original snapshot, a copy with boxes, and a small thumbnail, only in this browser.",
       "backup": "If the detector can't load from this site, its file is downloaded from the jsDelivr CDN. jsDelivr can see your IP address and browser type, as with any download. Your video is never sent."
     },
