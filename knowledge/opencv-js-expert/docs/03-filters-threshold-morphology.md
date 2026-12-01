@@ -30,4 +30,5 @@ _Retrieved 2026-11-30. Notes are paraphrased from the official page(s) above; sh
 ## Project usage
 - Sensitivity maps to the `threshold` value.
 - Noise clean-up is erode ×1 then dilate ×2 with a 3×3 ellipse.
-- `adaptiveThreshold` (example 03) is for uneven lighting in documents. It's not used for motion masks.
+- `adaptiveThreshold` is for uneven lighting in still images. It is **not** used for motion masks: a motion mask thresholds a *difference* image, where a single global threshold (the sensitivity slider) is the right tool.
+- Blur size matters (verified in `examples/02`): with a 5×5 blur, 2×2 sensor-noise specks survive the threshold as small blobs, and the **min-area filter** removes them. With 21×21 they mostly vanish before thresholding.

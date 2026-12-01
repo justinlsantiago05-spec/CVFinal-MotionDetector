@@ -23,26 +23,26 @@ Research and rationale: `docs/README.md` (index) and `docs/01`–`06`. Team defi
 
 ## The agent team (`.claude/agents/`)
 
-| Agent | Persona | One-line job |
+| Agent | Name · model | One-line job |
 |---|---|---|
-| `orchestrator` | — | Runs the team: plans, assigns, sequences, **runs experts in parallel**, routes all hand-offs, enforces decisions, gates merges to `main`. |
-| `meta-agent` | — | Designs and maintains the team itself: agent definitions, skills, prompts, this file's team sections, and the roster. |
-| `opencv-js-expert` | — | CV pipeline: gray → blur → background model → threshold → erode/dilate → contours → boxes → motion %; slider tuning. |
-| `webassembly-expert` | — | Wasm runtime: opencv.js loading (A/B) in the worker, readiness, `cv.Mat` memory, messaging, backpressure, watchdog. |
-| `indexeddb-expert` | — | Persistence: schema and versions, transactions, Blob snapshots, cooldown, keep-newest-50, quota, reset. |
-| `ui-designer-apple-liquid-glass` | **Sable** | Liquid Glass visual design: materials, depth, typography, tokens, camera view, event grid. |
-| `ux-designer-apple-hig` | **Wren** | HIG flows and behavior: onboarding, permission priming, states, sliders, alerts, errors, accessibility. |
-| `camera-media-expert` | — | `getUserMedia`, frame pump to the worker, overlay canvas, JPEG snapshots. |
-| `frontend-engineer` | — | Static app shell in vanilla HTML/CSS/JS. Implements the designs and wires up the modules. |
-| `qa-test-engineer` | — | Playwright with a fake camera, soak and leak tests, IndexedDB tests, DevTools runbook. |
-| `netlify-deploy-expert` | — | `netlify.toml`/`_headers`, opencv.js delivery (A + B), MIME, caching, HTTPS, post-deploy checks. |
-| `privacy-security-reviewer` | — | Zero egress, Permissions-Policy, CSP (`wasm-unsafe-eval`), real deletion, honest privacy copy. |
+| `orchestrator` | **Theo** · `opus` | Runs the team: plans, assigns, sequences, **runs experts in parallel**, routes all hand-offs, enforces decisions, gates merges to `main`. |
+| `meta-agent` | **Ada** · `sonnet` | Designs and maintains the team itself: agent definitions, skills, prompts, this file's team sections, and the roster. |
+| `opencv-js-expert` | **Iris** · `opus` | CV pipeline: gray → blur → background model → threshold → erode/dilate → contours → boxes → motion %; slider tuning. |
+| `webassembly-expert` | **Kai** · `opus` | Wasm runtime: opencv.js loading (A/B) in the worker, readiness, `cv.Mat` memory, messaging, backpressure, watchdog. |
+| `indexeddb-expert` | **Dex** · `sonnet` | Persistence: schema and versions, transactions, Blob snapshots, cooldown, keep-newest-50, quota, reset. |
+| `ui-designer-apple-liquid-glass` | **Sable** · `sonnet` | Liquid Glass visual design: materials, depth, typography, tokens, camera view, event grid. |
+| `ux-designer-apple-hig` | **Wren** · `sonnet` | HIG flows and behavior: onboarding, permission priming, states, sliders, alerts, errors, accessibility. |
+| `camera-media-expert` | **Lena** · `sonnet` | `getUserMedia`, frame pump to the worker, overlay canvas, JPEG snapshots. |
+| `frontend-engineer` | **Milo** · `sonnet` | Static app shell in vanilla HTML/CSS/JS. Implements the designs and wires up the modules. |
+| `qa-test-engineer` | **Quinn** · `sonnet` | Playwright with a fake camera, soak and leak tests, IndexedDB tests, DevTools runbook. |
+| `netlify-deploy-expert` | **Nash** · `haiku` | `netlify.toml`/`_headers`, opencv.js delivery (A + B), MIME, caching, HTTPS, post-deploy checks. |
+| `privacy-security-reviewer` | **Vera** · `sonnet` | Zero egress, Permissions-Policy, CSP (`wasm-unsafe-eval`), real deletion, honest privacy copy. |
 
-Each agent preloads its skills from `.claude/skills/` through the `skills:` frontmatter field. There are 39 skills, one per row of `docs/expert-roster.md` §3. Each SKILL.md names its ★ lead and the agents that share it, matching the §4 matrix.
+Each agent's model (`model:` field), first name and personality are listed in `docs/agent-brains.md` and written into the **"Who you are"** section of its file. Each agent preloads its skills from `.claude/skills/` through the `skills:` frontmatter field. There are 39 skills, one per row of `docs/expert-roster.md` §3. Each SKILL.md names its ★ lead and the agents that share it, matching the §4 matrix.
 
 ## Each agent's knowledge (`knowledge/<agent>/`)
 - Every agent has `knowledge/<agent>/docs/` (notes from the official docs, each with its source link) and `knowledge/<agent>/examples/` (verified worked examples).
-- Every agent file has a **"Before you answer"** section: read every file in your knowledge folder first, and prefer it over memory.
+- Every agent file has a **"Before you answer"** section: read every file in your knowledge folder first, prefer it over memory, and end every answer with a **confidence score (0–100 %)**. Anything **below 85 %** is flagged `NEEDS REVIEW (<85%)` for the user instead of guessed.
 - Run all examples with `OPENCV_JS=/path/to/opencv.js bash knowledge/_tools/run-all-examples.sh`. Validate the team wiring with `python3 knowledge/meta-agent/examples/03-validate-team.py`.
 - See `knowledge/README.md` for the corrections these examples forced (opencv `Module.then` trap, CSP needs `'unsafe-eval'` + `connect-src data:`, IndexedDB upgrade gates).
 
@@ -61,11 +61,11 @@ Each agent preloads its skills from `.claude/skills/` through the `skills:` fron
   agent: … | task: … | status: DONE | PARTIAL | BLOCKED
   summary: … | files_changed: … | commits: … | tests: …
   contract_changes: … | needs_from: <agent: what> | review_requested_from: …
-  risks: … | doc_updates: …
+  risks: … | confidence: NN% (evidence) | doc_updates: …
   ```
 - The orchestrator reads the block. It routes `needs_from` and review requests to the right agents, approves or rejects `contract_changes`, and re-plans on `BLOCKED`. The routing path is always *expert → orchestrator → next expert*.
 - Agents edit **only the files they own**. Changes needed in someone else's file go into `needs_from`.
-- Only the orchestrator merges or pushes to `main`. It does so after the merge gate: owner `DONE`, reviewers done, QA green, and privacy sign-off where relevant.
+- Only the orchestrator merges or pushes to `main`. It does so after the merge gate: owner `DONE`, reviewers done, QA green, privacy sign-off where relevant, and every HANDOFF at `confidence` ≥ 85 % (anything lower goes to the user).
 
 ## File ownership (from `docs/expert-roster.md` §2)
 
@@ -147,4 +147,5 @@ Each agent preloads its skills from `.claude/skills/` through the `skills:` fron
 - Never await non-IndexedDB work inside an IndexedDB transaction.
 - No network calls except the same origin and, only as fallback B, the pinned jsDelivr URL.
 - Never skip or loosen a test to get green.
+- End every answer and HANDOFF with `confidence: NN%`. Below 85 %: flag `NEEDS REVIEW (<85%)` for the user; the orchestrator never merges it.
 - Commit messages are `<area>: <imperative summary>`.

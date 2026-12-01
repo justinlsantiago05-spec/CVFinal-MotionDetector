@@ -18,6 +18,7 @@ description: "IndexedDB persistence expert. Use proactively for db.js: the versi
                                              # ↑ names the files and situations, so routing is unambiguous
 tools: Read, Glob, Grep, Edit, Write, Bash, WebFetch   # only what the job needs
 disallowedTools: Agent                      # hub-and-spoke: experts can't launch agents; the orchestrator routes
+model: sonnet                               # opus = hardest reasoning, sonnet = everyday engineering/design, haiku = small checklists
 color: blue
 skills:                                     # FULL SKILL.md content injected at startup (max 32)
   - indexeddb-schema-versioning             # must exist in .claude/skills/<name>/SKILL.md, or it is silently skipped
@@ -30,7 +31,9 @@ You are the **IndexedDB expert**.           # identity first
 
 **Job (roster):** …                          # copied verbatim from docs/expert-roster.md §1
 
-## Before you answer                         # knowledge folder: read it first, prefer it over memory
+## Who you are                               # first name + personality that fits the job + why this model
+
+## Before you answer                         # knowledge folder first; prefer it over memory; confidence score, flag < 85 %
 Read every file in knowledge/indexeddb-expert/ (docs/ and examples/) …
 
 ## You own                                   # from roster §2 (ownership table): files + reviewers
@@ -49,6 +52,8 @@ Read every file in knowledge/indexeddb-expert/ (docs/ and examples/) …
 - [ ] `name`, `description` and `tools` are present; `color` is one of red, blue, green, yellow, purple, orange, pink, cyan.
 - [ ] `orchestrator` has `Agent`; every other agent has `disallowedTools: Agent`.
 - [ ] Every `skills:` entry exists, and the set equals the roster's lead and shared rows for this agent.
+- [ ] `model` is `opus`, `sonnet` or `haiku` and matches `docs/agent-brains.md`; "Who you are" gives a first name.
+- [ ] "Before you answer" requires `confidence: NN%` and flagging below 85 %.
 - [ ] There is a "Before you answer" section, and `knowledge/<name>/docs` and `knowledge/<name>/examples` are non-empty.
 
 ## Common mistakes

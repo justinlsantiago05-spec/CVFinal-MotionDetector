@@ -11,7 +11,7 @@ Every agent in `.claude/agents/` has a folder here. Its "Before you answer" sect
 ## Agents and their sources
 | Agent | Official sources in `docs/` | Examples |
 |---|---|---|
-| `opencv-js-expert` | docs.opencv.org 4.13.0: Using OpenCV.js, basic ops / `cv.Mat` + `delete()`, data structures, smoothing, thresholding (incl. adaptive), morphology, **Canny**, **contours** + features, **perspective warp**, background subtraction, video; the OpenCV source whitelist | Mat lifecycle + motion pipeline; Canny → contours → shapes; perspective warp + adaptive threshold |
+| `opencv-js-expert` | docs.opencv.org 4.13.0: Using OpenCV.js, basic ops / `cv.Mat` + `delete()`, data structures, smoothing, thresholding, morphology, **contours** + features, **Video Analysis** (background subtraction, optical flow, meanshift), video loop; the OpenCV source whitelist | Mat lifecycle + motion pipeline; **running average + absdiff → boxes** on a synthetic moving square; **MOG2** on the same frames (trail, warm-up and re-learning measured) |
 | `webassembly-expert` | webassembly.org; MDN WebAssembly concepts, JS API, **Module**, **Memory**, **instantiateStreaming + application/wasm**, Web Workers, transferables; OpenCV/Emscripten build flags | Hand-assembled module + `memory.grow` detaching; streaming vs wrong MIME + Module → worker; **real opencv.js worker with A/B fallback** |
 | `indexeddb-expert` | MDN IndexedDB terminology, **open/versions**, **onupgradeneeded**, **onblocked**, versionchange, **transactions**, **object stores**, **indexes**, cursors, **Blobs**, **storage quotas**, `estimate()`; **Chrome DevTools IndexedDB** | Upgrades + versionchange + blocked; Blob event save with cooldown + keep-50 in one transaction; newest-first cursor + estimate + reset |
 | `camera-media-expert` | MDN getUserMedia, MediaStreamTrack, createImageBitmap, requestVideoFrameCallback, toBlob | Start/stop + error mapping; frame pump with one frame in flight; snapshot with scaled boxes |
@@ -39,4 +39,5 @@ OPENCV_JS=/path/to/opencv.js bash knowledge/_tools/run-all-examples.sh
 4. **IndexedDB upgrade gates:** gate each step on `oldVersion < n <= newVersion`. Awaiting inside a transaction gives `InvalidStateError` in Chrome.
 5. **Debounced settings save:** merge pending changes, or the other slider's value is lost. `window.status` shadows `id="status"`.
 6. **Headless Chromium camera:** without the fake-UI flag the error is `NotSupportedError`, and permission APIs don't simulate denial. Stub with `addInitScript`.
-7. **Contrast on glass:** 0.72-opacity glass with the system-blue accent failed over a bright or dark camera (2.8:1). Dark-mode filled buttons need their own `--on-accent` color.
+7. **Background model trade-off (measured):** the running average leaves a ghost trail of up to 38 px behind a moving object; MOG2's boxes are tight (4 px) but a new or recreated MOG2 calls 100 % of the first frame motion, so it needs a warm-up after every sensitivity change.
+8. **Contrast on glass:** 0.72-opacity glass with the system-blue accent failed over a bright or dark camera (2.8:1). Dark-mode filled buttons need their own `--on-accent` color.

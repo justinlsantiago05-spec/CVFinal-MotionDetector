@@ -6,8 +6,9 @@
 <pre id="out">Loading OpenCV.js…</pre>
 <script src="/__opencv.js"></script>
 <script src="01-mat-lifecycle-motion-pipeline.js"></script>
-<script src="02-canny-contours-shapes.js"></script>
-<script src="03-perspective-warp-adaptive-threshold.js"></script>
+<script src="00-synthetic-scene.js"></script>
+<script src="02-running-average-motion-boxes.js"></script>
+<script src="03-mog2-motion-boxes.js"></script>
 <script>
 // Readiness (verified in Chromium with the prebuilt opencv.js 4.12):
 //  * current builds may expose `cv` as a Promise → await it;
@@ -29,8 +30,8 @@ function cvReady() {
   const details = {};
   let pass = true;
   const only = new URLSearchParams(location.search).get('only');   // e.g. ?only=02 to run one example
-  for (const [name, fn] of [['01-motion-pipeline', motionPipelineExample], ['02-canny-contours', cannyContoursExample],
-                            ['03-perspective-warp', perspectiveWarpExample]]) {
+  for (const [name, fn] of [['01-motion-pipeline', motionPipelineExample], ['02-running-average', runningAverageExample],
+                            ['03-mog2', mog2Example]]) {
     if (only && !name.startsWith(only)) continue;
     const t0 = performance.now();
     try { const r = fn(cv); r.ms = Math.round(performance.now() - t0); details[name] = r; pass = pass && r.pass; }

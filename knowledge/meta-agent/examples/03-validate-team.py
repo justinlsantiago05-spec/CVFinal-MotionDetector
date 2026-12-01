@@ -7,7 +7,9 @@ Checks:
   3. every `skills:` entry exists as .claude/skills/<name>/SKILL.md (missing ones are silently skipped by Claude Code!)
   4. no skill sets disable-model-invocation (it would block preloading); descriptions <= 1,536 chars
   5. agents' skills match docs/expert-roster.md section 3 exactly (lead plus shared, for every skill row)
-  6. every agent has a "Before you answer" section that points at its knowledge/ folder, and the folder has docs/ + examples/
+  6. every agent has a model (opus/sonnet/haiku), a named "Who you are" persona, a confidence rule (flag < 85 %),
+     and a matching row in docs/agent-brains.md
+  7. every agent has a "Before you answer" section that points at its knowledge/ folder, and the folder has docs/ + examples/
 Run: python3 knowledge/meta-agent/examples/03-validate-team.py   (exit 0 = valid)
 Sources: https://code.claude.com/docs/en/sub-agents   (frontmatter fields, skills preloading, missing skill = warning)
          https://code.claude.com/docs/en/skills       (SKILL.md frontmatter, 1,536-char listing cap)
@@ -56,6 +58,12 @@ for p in sorted(glob.glob('.claude/agents/*.md')):
         problems.append(f'{p}: experts must have disallowedTools: Agent (hub-and-spoke)')
     for s in meta.get('skills', []):
         if s not in skills: problems.append(f'{p}: skill {s!r} does not exist')
+    if meta.get('model') not in {'opus', 'sonnet', 'haiku'}: problems.append(f'{p}: model must be opus, sonnet or haiku (got {meta.get("model")!r})')
+    if not re.search(r'^## Who you are\nYour name is \*\*\w+\*\*', text, re.M): problems.append(f'{p}: missing "Who you are" with a first name')
+    if 'confidence: NN%' not in text or 'NEEDS REVIEW (<85%)' not in text: problems.append(f'{p}: Before you answer must require a confidence score and flag < 85 %')
+    brains = open('docs/agent-brains.md', encoding='utf-8').read() if os.path.exists('docs/agent-brains.md') else ''
+    if f"| `{name}` |" not in brains or f"`{meta.get('model')}`" not in brains.split(f"| `{name}` |")[1].split('\n')[0]:
+        problems.append(f'docs/agent-brains.md: row for {name} missing or model mismatch')
     if not re.search(r'^## Before you answer', text, re.M) or f'knowledge/{name}/' not in text:
         problems.append(f'{p}: missing "Before you answer" section pointing at knowledge/{name}/')
     for sub in ('docs', 'examples'):
