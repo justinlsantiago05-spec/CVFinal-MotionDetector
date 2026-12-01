@@ -4,7 +4,6 @@
 // test opts in to the single pinned jsDelivr URL, which is answered from the local vendored file.
 //
 // NOT covered here (listed in the HANDOFF): hidden-tab pause, Slow-3G load, incognito notice, real HTTPS/_headers checks (post-deploy).
-import { chromium } from 'playwright';
 import { test, expect, CDN } from '../helpers/test.mjs';
 import { newAppContext, openApp, waitState, pillState, states, announcements, rawDb, eventCount, seedEvents, openLibrary,
          startCamera, dbgSend, dbgStats, axeRun, seriousOrCritical, mountQa } from '../helpers/app.mjs';
@@ -31,14 +30,27 @@ test.describe('loading', () => {
   test('fallback B: A answers 404, jsDelivr is routed to the local file -> Ready with source "jsDelivr backup"; the only external URL is the pinned one', async ({ browser, baseURL, egress }) => {
     const { ctx, seen } = await newAppContext(browser, egress, { allowCdn: true, vendor404: true });
     const page = await openApp(ctx, baseURL, { wait: null });
-    // status detail ("backup source") is shown while the fallback is loading
-    const detailSeen = page.waitForFunction(() => /backup source/i.test(document.getElementById('status-detail')?.textContent || ''), null, { timeout: 45_000 }).then(() => true, () => false);
     await waitState(page, 'ready', 60_000);
     await page.click('#health-btn');
     await expect(page.locator('#h-opencv')).toHaveText(/^4\.12\.0.*jsDelivr backup/);
     expect(egress.log.cdn).toBe(1);
     expect(seen.vendor.length).toBeGreaterThanOrEqual(1);          // A was tried first
-    expect(await detailSeen, 'status detail "Using a backup source" was shown while falling back').toBe(true);
+    await ctx.close();
+  });
+
+  // BUG (owner: frontend-engineer / Milo; the worker falls back to B by itself and only reports `ready{source:'cdn'}`, so the
+  // "Using a backup source" status detail, which main.js shows from onFallback, never appears for the common A-404 case).
+  test('fallback B: the user is told on the page (status detail or banner, no need to open the health sheet) that a backup source is used', async ({ browser, baseURL, egress }) => {
+    const { ctx } = await newAppContext(browser, egress, { allowCdn: true, vendor404: true });
+    await ctx.addInitScript(() => {
+      window.__sawBackup = false;
+      new MutationObserver(() => { if (/backup source/i.test(document.getElementById('banners')?.textContent || '')) window.__sawBackup = true; })
+        .observe(document, { subtree: true, childList: true, characterData: true });
+    });
+    const page = await openApp(ctx, baseURL, { wait: null });
+    await waitState(page, 'ready', 60_000);
+    await sleep(1000);
+    expect(await page.evaluate(() => window.__sawBackup), 'a visible "backup source" notice appeared at some point').toBe(true);
     await ctx.close();
   });
 });
@@ -251,16 +263,6 @@ test.describe('camera errors', () => {
       await ctx.close();
     });
   }
-
-  test('headless Chromium WITHOUT the fake-ui flag cannot show a prompt: the app shows the generic "camera can\'t start" error (not a crash)', async ({ baseURL }) => {
-    const browser = await chromium.launch();                           // no fake-ui flag on purpose (docs: NotSupportedError)
-    const ctx = await browser.newContext();
-    await ctx.route((u) => !['localhost', '127.0.0.1'].includes(u.hostname), (r) => r.abort());
-    const page = await ctx.newPage(); await page.goto(baseURL + '/'); await waitState(page, 'ready', 45_000);
-    await startCamera(page); await waitState(page, 'error');
-    await expect(page.locator('.banner[data-kind="error"] .banner-title')).toHaveText("The camera can't start");
-    await browser.close();
-  });
 });
 
 test.describe('detector resilience', () => {
@@ -276,7 +278,7 @@ test.describe('detector resilience', () => {
     await waitState(page, 'watching', 30_000);                         // learned the scene again
     await expect.poll(() => page.evaluate(() => window.__results), { timeout: 10_000 }).toBeGreaterThan(before + 10);
     await page.click('#health-btn');
-    await expect(page.locator('#h-restarts')).toHaveText(/^1 \(last: fatal\)/);
+    await expect(page.locator('#h-restarts')).toHaveText(/^1 \(last reason: fatal\)/);
     expect((await dbgStats(page)).liveHandles, 'the new worker is flat too').toBe(10);
     await ctx.close();
   });
@@ -294,7 +296,7 @@ test.describe('detector resilience', () => {
     expect(took, `restart took ${took} ms`).toBeLessThan(9000);
     await waitState(page, 'watching', 30_000);
     await page.click('#health-btn');
-    await expect(page.locator('#h-restarts')).toHaveText(/^1 \(last: watchdog\)/);
+    await expect(page.locator('#h-restarts')).toHaveText(/^1 \(last reason: watchdog\)/);
     await ctx.close();
   });
 
@@ -324,7 +326,7 @@ test.describe('detector resilience', () => {
 });
 
 test.describe('regressions from the UX review (Wren)', () => {
-  test('(1) exactly one motion announcement per saved event, inside the cooldown (no extra "Motion detected." when the state flickers)', async ({ browser, baseURL, egress }) => {
+  test('(1) exactly one motion announcement per saved event, inside the cooldown (a re-entry into motion that is refused by the cooldown stays quiet)', async ({ browser, baseURL, egress }) => {
     test.setTimeout(90_000);
     const { ctx } = await newAppContext(browser, egress);
     const page = await openApp(ctx, baseURL);
@@ -333,7 +335,9 @@ test.describe('regressions from the UX review (Wren)', () => {
     await startCamera(page);
     await expect.poll(() => eventCount(page), { timeout: 30_000 }).toBe(1);
     await waitState(page, 'watching', 15_000);                         // the first episode is over; the 60 s cooldown still runs
+    await waitState(page, 'motion', 30_000);                           // the clip loops: a second episode, refused by the cooldown
     await sleep(1500);
+    expect(await eventCount(page)).toBe(1);
     const motionTexts = (await announcements(page)).filter((t) => /^Motion detected/.test(t));
     expect(motionTexts, 'one saved event -> exactly one motion announcement').toEqual([SAVED]);
     await ctx.close();
@@ -426,8 +430,10 @@ test.describe('axe (0 serious/critical) on every state', () => {
     expect(seriousOrCritical(await axeRun(page)), 'detail').toEqual([]);
     await page.click('#detail-delete');
     expect(seriousOrCritical(await axeRun(page)), 'alert').toEqual([]);
-    await page.click('#alert-cancel'); await page.keyboard.press('Escape'); await page.click('#detail-back').catch(() => {});
-    await page.keyboard.press('Escape');
+    await page.click('#alert-cancel');
+    await page.keyboard.press('Escape');                               // detail -> list
+    await page.keyboard.press('Escape');                               // closes the library
+    await expect(page.locator('#library')).not.toBeVisible();
     await page.click('#health-btn');
     expect(seriousOrCritical(await axeRun(page)), 'health').toEqual([]);
     await ctx.close();

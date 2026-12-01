@@ -126,7 +126,8 @@ export async function dbgStats(page) {
 export async function axeRun(page, { context, rules, runOnly } = {}) {
   if (!(await page.evaluate(() => !!window.axe))) await page.addScriptTag({ path: AXE_PATH });
   return page.evaluate(async ([context, rules, runOnly]) => {
-    const r = await window.axe.run(context ? document.querySelector(context) : document, { rules, runOnly, resultTypes: ['violations'] });
+    const opts = { resultTypes: ['violations'] }; if (rules) opts.rules = rules; if (runOnly) opts.runOnly = runOnly;
+    const r = await window.axe.run(context ? document.querySelector(context) : document, opts);
     return r.violations.map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.slice(0, 3).map((n) => n.target.join(' ') + ' :: ' + (n.failureSummary || '').replace(/\s+/g, ' ').slice(0, 220)) }));
   }, [context ?? null, rules ?? null, runOnly ?? null]);
 }

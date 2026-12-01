@@ -133,7 +133,8 @@ Each agent's model (`model:` field), first name and personality are listed in `d
 - `listEvents(db, {limit}) → newest first` (`limit`: non-negative integer, or omit for all; else `RangeError`)
 - `getEvent(db, id)`
 - `deleteEvent(db, id)`
-- `deleteEvents(db, ids)` (batch delete in one transaction, e.g. flush deferred Undo deletes on pagehide; missing ids ignored)
+- `deleteEvents(db, ids)` (batch delete in one transaction; missing ids ignored)
+- `restoreEvent(db, record) → id` (Undo: `put` the full record a delete returned, same id and allowlisted fields only; does not touch the cooldown; prunes to 50 in the same transaction). Deletes are immediate; Undo keeps the record in memory and calls this, so nothing depends on a pagehide flush (privacy finding V1).
 - `clearEvents(db)`
 - `getSettings(db)`
 - `saveSettings(db, partial)` (validates and coerces; silently drops invalid values: sensitivity 1–100, minSizePct 0.1–10, mode `running-average|mog2`, cooldownMs ≥ 0)
