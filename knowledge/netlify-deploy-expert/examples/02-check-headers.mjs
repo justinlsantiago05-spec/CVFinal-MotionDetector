@@ -23,13 +23,19 @@ for (const p of paths) {
   assert.equal(table[p]['x-content-type-options'], 'nosniff', p);
   assert.match(table[p]['permissions-policy'], /camera=\(self\)/, p);
   assert.match(table[p]['permissions-policy'], /microphone=\(\)/, p);
+  assert.equal(table[p]['referrer-policy'], 'no-referrer', p);
+  assert.equal(table[p]['x-frame-options'], 'DENY', p);
 }
 assert.equal(table['/vendor/opencv-4.12.0/opencv.js']['cache-control'], 'public, max-age=31536000, immutable');
 const csp = table['/']['content-security-policy-report-only'] ?? table['/']['content-security-policy'];
 assert.ok(csp, 'a CSP (Report-Only first) is set');
 for (const needed of ["'wasm-unsafe-eval'", "'unsafe-eval'", 'https://cdn.jsdelivr.net']) assert.ok(csp.includes(needed), `script-src needs ${needed}`);
 assert.match(csp, /connect-src[^;]*\bdata:/, 'single-file opencv.js fetches a data: URL');
-for (const p of ['/', '/index.html', '/js/main.js', '/js/cv-worker.js']) assert.equal(table[p]['cache-control'], undefined, `${p} must keep Netlify's default revalidation`);
+// App files set an explicit revalidation policy (matches Netlify's default), and are never immutable.
+for (const p of ['/', '/index.html', '/js/main.js', '/js/cv-worker.js']) {
+  assert.equal(table[p]['cache-control'], 'public, max-age=0, must-revalidate', `${p} must revalidate`);
+  assert.doesNotMatch(table[p]['cache-control'], /immutable/, `${p} must not be immutable`);
+}
 assert.equal(table['/vendor/opencv-4.12.0/opencv_js.wasm']['content-type'], 'application/wasm');
 
 const toml = fs.readFileSync(path.join(site, 'netlify.toml'), 'utf8');

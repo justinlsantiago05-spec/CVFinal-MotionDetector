@@ -1,0 +1,5 @@
+# generated at test time by fixtures/make-fixtures.mjs (~16.6 MB); the generator and the two JPEGs are committed
+fixtures/motion.y4m
+node_modules
+test-results/
+playwright-report/

@@ -11,14 +11,12 @@ The site is pure static: `netlify.toml` publishes `public/` with no build comman
    ```
    Deploy previews are separate origins, so each one asks for camera permission again and starts with an empty IndexedDB.
 
-2. **Post-deploy checks.** Set `BASE` to the live URL or a preview URL and run the header checks with curl:
+2. **Post-deploy checks.** Run the header checks against the live URL or a preview URL:
    ```bash
-   BASE=https://<your-site>.netlify.app
-   for p in / /js/cv-worker.js /vendor/opencv-4.12.0/opencv.js /vendor/opencv-4.13.0/opencv.js; do
-     echo "== $p"; curl -sI "$BASE$p" | tr -d '\r' | grep -iE '^(HTTP|content-type|cache-control|x-content-type-options|content-security-policy-report-only)'
-   done
+   BASE=https://<your-site>.netlify.app bash scripts/verify-deploy.sh
    ```
-   Expected: `/` and `/js/*` return `cache-control: public, max-age=0, must-revalidate`. `/vendor/opencv-4.12.0/opencv.js` returns a JavaScript `content-type` and `cache-control: public, max-age=31536000, immutable`. The `4.13.0` path returns `404`. Then open the site, start the camera, and confirm the health panel shows the opencv source as **self**.
+   With no `BASE`, the script starts a local server on `public/` with `public/_headers`, checks it, and stops it: `bash scripts/verify-deploy.sh`.
+   Expected: `/` and `/js/*` return `cache-control: public, max-age=0, must-revalidate`. `/vendor/opencv-4.12.0/opencv.js` returns a JavaScript `content-type` and `cache-control: public, max-age=31536000, immutable`. Missing files, such as the `4.13.0` path, return `404`. Then open the site, start the camera, and confirm the health panel shows the opencv source as **self**.
 
 3. **The 10 MB caveat.** Netlify warns that files over 10 MB "may fail to upload … causing your entire deploy to fail". The self-hosted `public/vendor/opencv-4.12.0/opencv.js` is 10,872,779 bytes, so the first deploy is the real test. If the deploy fails because of that file, **stop and ask the project owner** before changing anything. The options (from `public/vendor/opencv-4.12.0/README.md`) are:
    - Make the CDN copy (fallback B) the primary and remove the vendored folder. This needs the owner's approval because it changes decision A.
