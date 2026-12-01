@@ -1,0 +1,41 @@
+# public/_headers: Netlify custom headers for the Motion Detector.
+# Owner: netlify-deploy-expert (Nash). Reviewers: privacy-security-reviewer (CSP, Permissions-Policy), webassembly-expert.
+# Source: https://docs.netlify.com/manage/routing/headers/
+# Rules: this file must stay in the publish dir (public/). Every matching path block applies.
+# Comments sit on their own lines at column 0 (never inside a block).
+
+# Baseline for every response.
+# Permissions-Policy: camera only for this origin; no microphone or geolocation.
+# Referrer-Policy: no-referrer, so no URL leaves the page as a Referer.
+# CSP is Report-Only for now: violations are logged to the console and reported, not blocked.
+#   'unsafe-eval' is required by the opencv.js Embind glue; 'wasm-unsafe-eval' alone fails (EvalError).
+#   connect-src data: is required by the single-file opencv.js (its embedded Wasm is a data: URL).
+#   https://cdn.jsdelivr.net is needed only for fallback B (script-src for importScripts, connect-src for the fetch).
+#   Verified in knowledge/privacy-security-reviewer/docs/01-csp-script-src-wasm.md.
+/*
+  X-Content-Type-Options: nosniff
+  Permissions-Policy: camera=(self), microphone=(), geolocation=()
+  Referrer-Policy: no-referrer
+  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self'; connect-src 'self' data: https://cdn.jsdelivr.net; img-src 'self' blob: data:; media-src 'self' blob: mediastream:; style-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'
+
+# App files keep an explicit revalidation policy and are never immutable.
+# They are re-checked on every load (cheap 304s), so a new deploy is picked up at once.
+# This matches Netlify's default for static files, set explicitly so it cannot drift.
+/
+  Cache-Control: public, max-age=0, must-revalidate
+/*.html
+  Cache-Control: public, max-age=0, must-revalidate
+/js/*
+  Cache-Control: public, max-age=0, must-revalidate
+/css/*
+  Cache-Control: public, max-age=0, must-revalidate
+
+# Versioned vendor folder: safe to cache forever. Never overwrite a file under /vendor/opencv-X.Y.Z/;
+# to upgrade, add a new versioned folder and change the URL.
+/vendor/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Future-proofing: a separate .wasm file (only from a --disable_single_file build) must be served as
+# application/wasm, or WebAssembly.instantiateStreaming rejects it. The current single-file build has none.
+/*.wasm
+  Content-Type: application/wasm

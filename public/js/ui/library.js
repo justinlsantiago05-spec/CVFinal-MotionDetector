@@ -4,7 +4,6 @@ import { COPY, fmt } from './copy.js';
 import { announce } from './announce.js';
 import { openDialog, closeDialog } from './dialogs.js';
 import { showToast } from './toasts.js';
-import { MAX_EVENTS } from './config.js';
 
 const $ = (id) => document.getElementById(id);
 const pad = (n) => String(n).padStart(2, '0');
@@ -14,7 +13,7 @@ export const fileStamp = (t) => { const d = new Date(t); return `${d.getFullYear
 
 /**
  * @param {{list: () => Promise<any[]>, get?: (id) => Promise<any>, removeMany: (ids) => Promise<void>, rename: (id, name) => Promise<void>, onCount: (n) => void, onStart: () => void}} source
- *   event = {id, t, name, motionPct, thumbBlob, resultBlob, originalBlob}; list() is newest first.
+ *   event = db.js record {id, timestamp, name, motionPercent, thumb, result, original}; list() is newest first.
  */
 export function createLibrary(source) {
   let events = [];
@@ -26,7 +25,7 @@ export function createLibrary(source) {
   function revokeAll(map) { for (const u of map.values()) URL.revokeObjectURL(u); map.clear(); }
 
   const visible = () => events.filter((e) => !pendingDelete || e.id !== pendingDelete.ev.id);
-  const nameOf = (e) => e.name || fmt(COPY.library.defaultName, { time: timeOf(e.t) });
+  const nameOf = (e) => e.name || fmt(COPY.library.defaultName, { time: timeOf(e.timestamp) });
 
   function render() {
     const list = visible();
@@ -35,13 +34,13 @@ export function createLibrary(source) {
     const grid = $('event-grid'); grid.replaceChildren();
     for (const e of list) {
       let url = thumbUrls.get(e.id);
-      if (!url) { url = URL.createObjectURL(e.thumbBlob ?? e.resultBlob); thumbUrls.set(e.id, url); }
+      if (!url) { url = URL.createObjectURL(e.thumb ?? e.result); thumbUrls.set(e.id, url); }
       const li = document.createElement('li'); li.className = 'event-card';
       const b = document.createElement('button'); b.type = 'button'; b.dataset.id = e.id;
-      b.setAttribute('aria-label', fmt(COPY.library.cardLabel, { name: nameOf(e), date: dateOf(e.t) }));
+      b.setAttribute('aria-label', fmt(COPY.library.cardLabel, { name: nameOf(e), date: dateOf(e.timestamp) }));
       const img = document.createElement('img'); img.src = url; img.alt = fmt(COPY.event.view.thumbAlt, { name: nameOf(e) }); img.width = 160; img.height = 120;
       const name = document.createElement('span'); name.className = 'name'; name.textContent = nameOf(e); name.setAttribute('aria-hidden', 'true');
-      const meta = document.createElement('span'); meta.className = 'meta'; meta.textContent = `${dateOf(e.t)} · ${e.motionPct?.toFixed?.(1) ?? e.motionPct} %`; meta.setAttribute('aria-hidden', 'true');
+      const meta = document.createElement('span'); meta.className = 'meta'; meta.textContent = `${dateOf(e.timestamp)} · ${Number(e.motionPercent).toFixed(1)} %`; meta.setAttribute('aria-hidden', 'true');
       b.append(img, name, meta); li.append(b); grid.append(li);
     }
     $('library-empty').hidden = list.length > 0;
@@ -65,11 +64,11 @@ export function createLibrary(source) {
   function openDetail(id, opener) {
     const e = events.find((x) => x.id === id); if (!e) return;
     current = e; detailOpener = opener; revokeAll(detailUrls);
-    detailUrls.set('result', URL.createObjectURL(e.resultBlob));
-    detailUrls.set('original', URL.createObjectURL(e.originalBlob ?? e.resultBlob));
+    detailUrls.set('result', URL.createObjectURL(e.result));
+    detailUrls.set('original', URL.createObjectURL(e.original ?? e.result));
     $('library-title').textContent = nameOf(e);
     $('detail-name').textContent = nameOf(e);
-    $('detail-meta').textContent = `${dateOf(e.t)}. ${fmt(COPY.event.meta.motionSize, { pct: Number(e.motionPct).toFixed(1) })}`;
+    $('detail-meta').textContent = `${dateOf(e.timestamp)}. ${fmt(COPY.event.meta.motionSize, { pct: Number(e.motionPercent).toFixed(1) })}`;
     $('view-result').checked = true; endRename(false);
     showView('result');
     $('library-list').hidden = true; $('detail-view').hidden = false; $('detail-back').hidden = false;
@@ -114,9 +113,9 @@ export function createLibrary(source) {
 
   // ---- download ----
   function download(kind) {
-    const blob = kind === 'result' ? current.resultBlob : (current.originalBlob ?? current.resultBlob);
+    const blob = kind === 'result' ? current.result : (current.original ?? current.result);
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a'); a.href = url; a.download = `motion-${fileStamp(current.t)}-${kind}.jpg`;
+    const a = document.createElement('a'); a.href = url; a.download = `motion-${fileStamp(current.timestamp)}-${kind}.jpg`;
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 0);
     showToast(COPY.event.download.done);
@@ -153,7 +152,7 @@ export function createLibrary(source) {
 
   $('library-empty-start').addEventListener('click', () => { closeDialog('library'); source.onStart(); });
 
-  return { refresh, render, add(e) { events.unshift(e); events = events.slice(0, MAX_EVENTS); render(); }, get count() { return visible().length; } };
+  return { refresh, render, get count() { return visible().length; } };
 }
 
 // ---- the single alertdialog (delete event / reset app data); Cancel is focused first ----

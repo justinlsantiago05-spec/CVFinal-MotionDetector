@@ -1,6 +1,6 @@
 // UI strings: the single source for all visible text and announcements (owner: frontend-engineer).
-// GENERATED from the copy deck in docs/ux-flows.md section 5. Do not hand-edit strings here; change the deck and regenerate
-// (python3 script: extract the first ```json block after '## 5. Copy deck'). {braces} are filled by fmt().
+// GENERATED from the copy deck in docs/ux-flows.md section 5 by tools/gen-copy.py. Do not hand-edit strings here;
+// change the deck and run: python3 tools/gen-copy.py. {braces} are filled by fmt().
 export const COPY = {
   "app": {
     "name": "Motion Detector",
@@ -133,6 +133,9 @@ export const COPY = {
     },
     "close": {
       "label": "Close"
+    },
+    "back": {
+      "label": "Back"
     }
   },
   "mode": {

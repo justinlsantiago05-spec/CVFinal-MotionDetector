@@ -1,0 +1,22 @@
+# netlify.toml: deploy config for the Motion Detector.
+# Owner: netlify-deploy-expert (Nash). Sources:
+#   https://docs.netlify.com/build/configure-builds/file-based-configuration/
+#   https://docs.netlify.com/manage/routing/headers/
+
+[build]
+  # Publish the plain files in public/ exactly as committed.
+  publish = "public"
+  # No `command`: there is no build step. The site is plain HTML, CSS and ES modules,
+  # plus the vendored opencv.js (decision A), all deployed as-is.
+
+# Headers are NOT set in this file. They live only in public/_headers, so there is one
+# place to review the security and caching policy. Do not add [[headers]] here as well.
+
+# No [[redirects]] and no SPA catch-all (/* /index.html 200).
+# This is a single-page app with nothing to rewrite. A catch-all would answer a missing
+# /vendor/opencv-4.12.0/opencv.js with index.html (text/html). The worker's importScripts would
+# then fail with NetworkError and silently fall back to the CDN (decision B), hiding a broken
+# self-hosted deploy. Missing files must return a real 404.
+
+# No Netlify Functions and no Edge Functions. The app runs 100 % in the browser
+# (architecture guardrail). Do not add [functions] or [edge_functions] sections.

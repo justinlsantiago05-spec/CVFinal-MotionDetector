@@ -36,6 +36,15 @@ export function showError(opts, { focus = false } = {}) {
   return el;
 }
 export function clearError() { errorBanner?.remove(); errorBanner = null; }
+/** Overlay error (DBBlocked): sits above whatever camera state is active; state changes never clear it. */
+let overlayEl = null;
+export function showOverlay(opts, { focus = false } = {}) {
+  overlayEl?.remove();
+  const { el, btn } = build('error', opts);
+  overlayEl = el; host().prepend(el);
+  announce([opts.title, opts.message].filter(Boolean).join('. ') + '.');
+  if (focus && btn) btn.focus();
+}
 export const hasError = () => !!errorBanner;
 
 /** Info banner. autoDismissMs: remove after that time. announceText: optional (default title + message). */

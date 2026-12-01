@@ -19,6 +19,7 @@ export const TRANSITIONS = {
 const CAN_LOSE_CAMERA = ['RequestingCamera', 'WarmingUp', 'Watching', 'Motion', 'Paused'];
 const GLOBAL = {
   DETECTOR_RESTARTED: (s) => s, RESET_DATA: () => 'LoadingOpenCV',
+  OPENCV_FAILED: (s) => (s === 'OpenCVFailed' ? null : 'OpenCVFailed'),   // detector gave up (fatal, not recovering)
   CAMERA_LOST: (s) => (CAN_LOSE_CAMERA.includes(s) ? 'Stopped' : null),   // track ended mid-session: Stopped + CameraLost banner
 };
 
