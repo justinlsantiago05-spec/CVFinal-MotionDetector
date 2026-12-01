@@ -5,7 +5,54 @@ Format: one record per ship candidate, newest first. Re-review whenever a change
 
 ---
 
-## Review P5-V1: Phase 5 verify (2026-12-01)
+## Review P5-V2: re-review after fixes (2026-12-01)
+
+- **Commit reviewed:** `2119c2c` (HEAD, clean tree). Fixes landed in `976d1e2` and `e5a7fe7`.
+- **Method:** same real-Chromium harness as P5-V1 (`.scratch/vera/audit.mjs`, `flush.mjs`, `db2.mjs`, new `undo.mjs`), run against the current `public/` and the current `public/_headers`.
+- **Verdict: SIGN-OFF for the local build.** V1, V2 and V3 are fixed and verified. One condition remains that cannot be checked here (see "Post-deploy conditions"). It does not block the local sign-off.
+
+### Re-check results
+
+| Item | Check | Evidence | Result |
+|---|---|---|---|
+| V1 | `flush.mjs`: delete an event, wait 200 ms, then leave by real navigation (6 runs) and by real tab close (6 runs). | **0 of 12 revivals** (before the fix: 6 of 6 on navigation, 1 of 6 on close). Delete is now immediate (`getEvent`, then `deleteEvent`), and the "Event deleted" toast only appears after the delete finished. Leaving in the same instant as the confirm click (0 ms) can still stop the delete from starting, but then the user was never told "Event deleted". | PASS |
+| V1 | `undo.mjs`: delete, check the DB, press Undo; then delete and let the 8 s toast expire. | After delete the DB already shows 1 of 2 events. Undo restores the same id with identical Blob sizes and the same allowlisted keys. After the toast expires the record is gone. The `pagehide` flush path is removed from `library.js`. | PASS |
+| V1 | `restoreEvent` in `db.js`. | Writes only allowlisted fields through the same `buildRecord`, requires Blob `result` and `thumb`, prunes to 50 in the same transaction, does not touch the cooldown. Residual: the removed record (with its Blobs) stays in JavaScript memory until the toast ends, then is dropped. Memory only, never persisted. | PASS |
+| V2 | Status sheet privacy block (read from the running page). | `#privacy-private` is always visible: "In a private window, events are kept only while it is open." The conditional notice remains as an extra. | PASS |
+| V3 | `db2.mjs`: 2 real events, a second tab holds a stubborn connection, Reset confirmed, library opened. | **0 cards visible** (was 2). The DB is still listed (not yet deleted), the UI still says "Close other tabs to finish resetting", and when the other tab released, the reset completed. | PASS |
+| Egress, A, enforced | Full cycle: load, Start, motion, 2 events, library, delete, Stop, reset, blocked reset. | 71 requests, all same-origin. 0 external, 0 to jsDelivr. "4.12.0, this site". | PASS |
+| Egress, forced B, enforced | Same cycle, `?opencv=cdn`, jsDelivr routed to the vendored file. | Only the pinned URL left the origin (4 fetches, one per page load). "4.12.0, jsDelivr backup". | PASS |
+| CSP enforced | The served header on both runs. | `Content-Security-Policy` (no Report-Only header) with `script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self'; connect-src 'self' data: https://cdn.jsdelivr.net; img-src 'self' blob: data:; media-src 'self' blob: mediastream:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`. **0 violations** on both paths, whole cycle works enforced. `X-Frame-Options: DENY` kept. | PASS |
+| Other headers | Served values. | `permissions-policy: camera=(self), microphone=(), geolocation=()`, `referrer-policy: no-referrer`, `x-content-type-options: nosniff`. | PASS |
+| Static scan | `02-static-egress-scan.mjs public`. | Same as before: 96 outbound `<a href>` links in `resources.html` (user clicks only) plus the literal text "https://" in `copy.js:62`. No new finding. | PASS (documented) |
+
+### Finding status
+
+| ID | Status |
+|---|---|
+| V1 deleted event can reappear | **Fixed and verified.** |
+| V2 incognito disclosure not guaranteed | **Fixed and verified.** |
+| V3 stale library during a blocked reset | **Fixed and verified.** |
+| V4 narrow jsDelivr in `script-src` and `connect-src` | **Deferred to post-deploy by the orchestrator.** It cannot be tested against the real CDN from here. Recommended, not required. |
+| V5 repository link on `resources.html` | **Closed.** The user asked for the GitHub repository to be linked. The scan tool should still ignore `<a href>` (owner `meta-agent`, low priority). |
+| V6 hidden tab keeps the camera on | Accepted (disclosed). |
+
+### Post-deploy conditions (user-run, not blocking the local sign-off)
+
+1. After the first Netlify deploy, run `curl -I https://<site>/` and confirm the same headers as above, including the single enforcing `Content-Security-Policy` and `Permissions-Policy: camera=(self), microphone=(), geolocation=()`.
+2. Open the live URL in Chrome, press Start, wait for one saved event, and confirm the DevTools Console shows **0** CSP violations and the status sheet says "this site". On a Netlify deploy preview, extra violations from Netlify's own injected script can appear; judge on the production URL.
+3. If the detector fails to load or the console shows a CSP block in any browser, revert by renaming the header to `Content-Security-Policy-Report-Only` in `public/_headers` (the file notes how). Firefox and Safari were not tested.
+4. Optional hardening V4 afterwards: exact CDN file URL in `script-src`, jsDelivr removed from `connect-src`, then run the forced-B path against the real CDN.
+
+### Sign-off
+
+**SIGN-OFF (local build, commit `2119c2c`).** Zero egress, enforced CSP with 0 violations on both opencv paths, Permissions-Policy, real deletion (single, batch, clear, reset, blocked reset, Undo), allowlisted storage and honest copy are all verified in a real browser. Re-review if anything touches the network, headers, storage, the camera or third parties. The post-deploy conditions above are the user's to run.
+
+confidence: 90%. Every guarantee has a real-browser measurement, and the V1 result is 0 of 12 (it was 7 of 12 before). The remaining 10% is browsers other than Chromium and the live Netlify headers, which I could not test.
+
+---
+
+## Review P5-V1: Phase 5 verify (2026-12-01, superseded by P5-V2 above; kept as the record of the findings)
 
 - **Commit reviewed:** `7b8f968` (HEAD). The tree had only `tests/` changes uncommitted, nothing under `public/`. The first runs were made at `291c557` plus a one-line `library.js` change. The `public/` diff to `7b8f968` is UI wording and a11y only: no storage, camera or network code changed.
 - **Method:** a real Chromium run (Playwright with the repo's `tests/fixtures/motion.y4m` as the fake camera), `public/` served on `localhost` with the headers parsed from the real `public/_headers`. Harness: `.scratch/vera/audit.mjs`, `db2.mjs`, `flush.mjs`, `inc.mjs`, `wrun.mjs` (git-ignored scratch, not shipped).
