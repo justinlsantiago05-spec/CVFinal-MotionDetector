@@ -41,8 +41,8 @@ export function createLibrary(source) {
       b.setAttribute('aria-label', `${fmt(COPY.library.cardLabel, { name: nameOf(e), date: dateOf(e.timestamp) })}, ${fmt(COPY.sliders.minSize.output, { v: Number(e.motionPercent).toFixed(1) })}`);
       const img = document.createElement('img'); img.src = url; img.alt = fmt(COPY.event.view.thumbAlt, { name: nameOf(e) }); img.width = 160; img.height = 120;
       const name = document.createElement('span'); name.className = 'name'; name.textContent = nameOf(e); name.setAttribute('aria-hidden', 'true');
-      const meta = document.createElement('span'); meta.className = 'meta'; meta.textContent = `${dateOf(e.timestamp)} · ${Number(e.motionPercent).toFixed(1)} %`; meta.setAttribute('aria-hidden', 'true');
-      b.append(img, name, meta); li.append(b); grid.append(li);
+      const meta = document.createElement('span'); meta.className = 'meta'; meta.textContent = `${dateOf(e.timestamp)}, ${fmt(COPY.sliders.minSize.output, { v: Number(e.motionPercent).toFixed(1) })}`;   // same words as the aria-label meta.setAttribute('aria-hidden', 'true');
+      b.append(img, name, ' ', meta); li.append(b); grid.append(li);
     }
     $('library-empty').hidden = list.length > 0;
     $('library-count').textContent = fmt(COPY.library.count.message, { n: list.length });
