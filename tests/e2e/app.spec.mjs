@@ -122,32 +122,86 @@ test.describe('detect -> save -> library', () => {
     await ctx.close();
   });
 
-  test('delete with Undo (mouse click on Undo inside the library dialog) restores it; a second delete without Undo is committed', async ({ browser, baseURL, egress }) => {
+  test('delete is immediate; Undo (mouse click inside the library dialog) puts the same event back; a delete without Undo stays deleted', async ({ browser, baseURL, egress }) => {
     test.setTimeout(60_000);
     const { ctx } = await newAppContext(browser, egress);
     const page = await openApp(ctx, baseURL);
     await seedEvents(page, 2);
     await page.reload(); await waitState(page, 'ready');
     await openLibrary(page);
+    const before = (await rawDb(page)).events;
+    const newest = before.reduce((m, e) => (e.id > m.id ? e : m));
     await page.locator('#event-grid button').first().click();
     await page.click('#detail-delete');
     await expect(page.locator('#alert')).toBeVisible();
     await page.click('#alert-confirm');
     await expect(page.locator('#event-grid li')).toHaveCount(1);
-    expect((await rawDb(page)).events.length, 'deferred: still stored while Undo is offered').toBe(2);
+    expect((await rawDb(page)).events.length, 'deletes are immediate: nothing waits for the Undo window').toBe(1);
     const undo = page.locator('#toasts button', { hasText: 'Undo' });
     await expect(undo).toBeVisible();
     expect(await undo.evaluate((el) => !!el.closest('dialog#library')), 'toast lives inside the open dialog, so it is clickable').toBe(true);
     await undo.click();                                                // real mouse click (Playwright checks it is not covered or inert)
     await expect(page.locator('#event-grid li')).toHaveCount(2);
     await expect(page.locator('#toasts')).toContainText('Event restored');
-    expect((await rawDb(page)).events.length).toBe(2);
-    // delete again, no Undo: committed when the toast ends
+    const restored = (await rawDb(page)).events;
+    expect(restored.length).toBe(2);
+    expect(restored.find((e) => e.id === newest.id), 'restored under the same id with its Blobs').toEqual(newest);
+    // delete again, no Undo: gone at once and stays gone
     await page.locator('#event-grid button').first().click();
     await page.click('#detail-delete'); await page.click('#alert-confirm');
     await expect(page.locator('#event-grid li')).toHaveCount(1);
-    await expect.poll(async () => (await rawDb(page)).events.length, { timeout: 15_000 }).toBe(1);
+    expect((await rawDb(page)).events.length).toBe(1);
     await ctx.close();
+  });
+
+  test('leaving within the Undo window cannot bring a deleted event back (privacy finding V1): close the tab, reopen, it is gone', async ({ browser, baseURL, egress }) => {
+    const { ctx } = await newAppContext(browser, egress);
+    let page = await openApp(ctx, baseURL);
+    await seedEvents(page, 2);
+    await page.reload(); await waitState(page, 'ready');
+    await openLibrary(page);
+    await page.locator('#event-grid button').first().click();
+    await page.click('#detail-delete'); await page.click('#alert-confirm');
+    await expect(page.locator('#event-grid li')).toHaveCount(1);
+    await expect(page.locator('#toasts button', { hasText: 'Undo' })).toBeVisible();   // still inside the 8 s window
+    await page.close({ runBeforeUnload: true });
+    page = await openApp(ctx, baseURL);
+    await expect(page.locator('#library-badge')).toHaveText('1');
+    expect((await rawDb(page)).events.length).toBe(1);
+    // same again by plain navigation (no pagehide handler may resurrect or finish anything)
+    await openLibrary(page);
+    await page.locator('#event-grid button').first().click();
+    await page.click('#detail-delete'); await page.click('#alert-confirm');
+    await page.goto(baseURL + '/how-it-works.html');
+    await page.goto(baseURL + '/'); await waitState(page, 'ready');
+    expect((await rawDb(page)).events.length).toBe(0);
+    await expect(page.locator('#library-badge')).toHaveText('0');
+    await ctx.close();
+  });
+
+  test('CSP: with the shipped public/_headers applied (enforced or report-only) a full session raises zero securitypolicyviolation events and no CSP console errors', async ({ browser, egress }) => {
+    test.setTimeout(90_000);
+    const { startServer, REPO_ROOT } = await import('../../knowledge/_tools/serve.mjs');
+    const nodePath = await import('node:path');
+    const server = await startServer({ root: nodePath.join(REPO_ROOT, 'public'), headersFile: nodePath.join(REPO_ROOT, 'public/_headers') });
+    try {
+      const head = await (await fetch(server.url + '/')).headers;
+      const csp = head.get('content-security-policy') ?? head.get('content-security-policy-report-only');
+      expect(csp, 'the app is served with a CSP header (enforced or Report-Only)').toBeTruthy();
+      const { ctx } = await newAppContext(browser, egress, { allowCdn: true, vendor404: true });   // fallback B too: the CDN host must be allowed
+      await ctx.addInitScript(() => { window.__csp = []; document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`)); });
+      const consoleErr = [];
+      const page = await ctx.newPage(); page.on('console', (m) => { if (/content security policy/i.test(m.text())) consoleErr.push(m.text()); });
+      await page.goto(server.url + '/'); await waitState(page, 'ready', 60_000);
+      await startCamera(page); await waitState(page, 'motion', 40_000);
+      await expect.poll(() => eventCount(page), { timeout: 20_000 }).toBeGreaterThanOrEqual(1);
+      await openLibrary(page);
+      expect(await page.$$eval('#event-grid img', (i) => i.every((x) => x.complete && x.naturalWidth > 0)), 'blob: thumbnails render under the CSP').toBe(true);
+      expect(await page.evaluate(() => window.__csp)).toEqual([]);
+      expect(consoleErr).toEqual([]);
+      expect(egress.log.cdn, 'the backup source loaded under the CSP').toBe(1);
+      await ctx.close();
+    } finally { await server.close(); }
   });
 
   test('keep exactly 50 through the app: seed 55, the app saves more from the camera, count stays 50 and the newest are kept', async ({ browser, baseURL, egress }) => {

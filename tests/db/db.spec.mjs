@@ -289,4 +289,74 @@ test.describe('db.js (real module)', () => {
     expect(r).toEqual({ '-1': 'RangeError', '1.5': 'RangeError', x: 'RangeError', zero: 0 });
     await ctx.close();
   });
+
+  test('restoreEvent: same id and identical Blobs; unknown fields dropped; cooldown untouched; returns the id', async ({ browser, baseURL, egress }) => {
+    const ctx = await browser.newContext(); await egress.install(ctx);
+    const page = await dbPage(ctx, baseURL);
+    const r = await page.evaluate(async () => {
+      const db = await D.openDB(); await D.saveSettings(db, { cooldownMs: 0 });
+      for (let i = 0; i < 3; i++) await D.saveMotionEvent(db, ev(i), blobs(i));
+      const rec = await D.getEvent(db, 2);
+      const bytes = async (b) => Array.from(new Uint8Array(await b.arrayBuffer())).join(',');
+      const lastBefore = await new Promise((res) => { const q = db.transaction('settings').objectStore('settings').get('lastEventAt'); q.onsuccess = () => res(q.result?.value); });
+      await D.deleteEvent(db, 2);
+      const gone = (await D.listEvents(db, { limit: undefined })).map((e) => e.id);
+      const out = await D.restoreEvent(db, { ...rec, evil: 'x', alsoEvil: { a: 1 } });
+      const back = await D.getEvent(db, 2);
+      const lastAfter = await new Promise((res) => { const q = db.transaction('settings').objectStore('settings').get('lastEventAt'); q.onsuccess = () => res(q.result?.value); });
+      return { gone, out, ids: (await D.listEvents(db, { limit: undefined })).map((e) => e.id), keysSame: Object.keys(back).sort().join() === Object.keys(rec).sort().join(),
+               evil: 'evil' in back || 'alsoEvil' in back,
+               bytes: [await bytes(rec.result) === await bytes(back.result), await bytes(rec.thumb) === await bytes(back.thumb), await bytes(rec.original) === await bytes(back.original)],
+               types: [back.result.type, back.thumb.type, back.original.type], name: [rec.name, back.name], ts: [rec.timestamp, back.timestamp], lastBefore, lastAfter };
+    });
+    expect(r.gone).toEqual([3, 1]);
+    expect(r.out).toBe(2);
+    expect(r.ids, 'restored under its own id, newest-first order by id').toEqual([3, 2, 1]);
+    expect(r.keysSame).toBe(true);
+    expect(r.evil, 'unknown fields are dropped').toBe(false);
+    expect(r.bytes).toEqual([true, true, true]);
+    expect(r.types).toEqual(['image/jpeg', 'image/jpeg', 'image/jpeg']);
+    expect(r.name[1]).toBe(r.name[0]); expect(r.ts[1]).toBe(r.ts[0]);
+    expect(r.lastAfter, 'restoring does not touch the cooldown').toBe(r.lastBefore);
+    await ctx.close();
+  });
+
+  test('restoreEvent: restoring past 50 still leaves exactly 50 (the oldest ids are pruned, the restored one stays)', async ({ browser, baseURL, egress }) => {
+    const ctx = await browser.newContext(); await egress.install(ctx);
+    const page = await dbPage(ctx, baseURL);
+    const r = await page.evaluate(async () => {
+      const db = await D.openDB(); await D.saveSettings(db, { cooldownMs: 0 });
+      for (let i = 0; i < 50; i++) await D.saveMotionEvent(db, ev(i), blobs(i));      // ids 1..50
+      const rec = await D.getEvent(db, 50);
+      await D.deleteEvent(db, 50);                                                    // 49 left
+      await D.saveMotionEvent(db, ev(50), blobs(50));                                 // id 51 -> 50 left
+      await D.restoreEvent(db, rec);                                                  // 51 records -> must prune to 50
+      const ids = (await D.listEvents(db, { limit: undefined })).map((e) => e.id);
+      const count = await new Promise((res) => { const q = db.transaction('events').objectStore('events').count(); q.onsuccess = () => res(q.result); });
+      return { ids, count };
+    });
+    expect(r.count).toBe(50);
+    expect(r.ids.length).toBe(50);
+    expect(r.ids.slice(0, 2)).toEqual([51, 50]);
+    expect(r.ids.at(-1), 'the oldest (id 1) was pruned').toBe(2);
+    await ctx.close();
+  });
+
+  test('restoreEvent: a bad record gives TypeError and stores nothing (null, no Blobs, non-Blob result/thumb, no id)', async ({ browser, baseURL, egress }) => {
+    const ctx = await browser.newContext(); await egress.install(ctx);
+    const page = await dbPage(ctx, baseURL);
+    const r = await page.evaluate(async () => {
+      const db = await D.openDB(); await D.saveSettings(db, { cooldownMs: 0 });
+      await D.saveMotionEvent(db, ev(0), blobs(0));
+      const good = await D.getEvent(db, 1);
+      const cases = { null: null, empty: {}, noBlobs: { id: 9, timestamp: 1 }, resultString: { ...good, id: 9, result: 'x' }, thumbString: { ...good, id: 9, thumb: 'x' },
+                      noThumb: { ...good, id: 9, thumb: undefined }, noId: { ...good, id: undefined } };
+      const out = {};
+      for (const [k, v] of Object.entries(cases)) { try { await D.restoreEvent(db, v); out[k] = 'no-throw'; } catch (e) { out[k] = e.name; } }
+      return { out, ids: (await D.listEvents(db, { limit: undefined })).map((e) => e.id) };
+    });
+    expect(r.out).toEqual({ null: 'TypeError', empty: 'TypeError', noBlobs: 'TypeError', resultString: 'TypeError', thumbString: 'TypeError', noThumb: 'TypeError', noId: 'TypeError' });
+    expect(r.ids).toEqual([1]);
+    await ctx.close();
+  });
 });
