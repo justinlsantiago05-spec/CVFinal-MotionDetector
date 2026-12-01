@@ -8,7 +8,7 @@
 
 - **Trust first.** People point a camera at their home. Say plainly that video stays on the device, and say honestly when the engine file comes from a backup source.
 - **Ask in context.** The camera prompt appears only after **Start camera** is pressed, never at page load.
-- **One term.** The thing we save is an **event**. The list is the **Event library**. The UI never says scan, capture, recording or clip.
+- **One term.** The thing we save is an **event**. The list is the **Event library** (one exception: the narrow control-bar button is labelled "Library", with the full name in its `aria-label`). The UI never says scan, capture, recording or clip.
 - **No jargon** outside the Detector status sheet (no "OpenCV", "Wasm", "IndexedDB", "MOG2" elsewhere). Enforced by the copy linter.
 - **Every error has a fix and an action.** Errors are inline banners, not alerts.
 - **Only two alerts exist:** delete one event, and reset app data. Everything else is inline status or a toast.
@@ -96,7 +96,7 @@ Only one error banner at a time. Priority: DBBlocked, then camera errors, then O
 ### 2.1 First run (target: under 10 seconds to Watching, no tutorial)
 
 1. Page opens in `LoadingOpenCV`. The pill says "Getting the detector ready". If the primary file is slow, the same message switches to the backup-source text (`OpenCVFallback`).
-2. `Ready`: a card on the `.stage` with the title, the privacy line, and **Start camera** (`.btn-primary`). Under it, a quiet **Privacy details** link opens the Detector status sheet, which holds the honest backup-source disclosure (section 5, `health.privacy`).
+2. `Ready`: a card on the `.stage` with the title, the privacy line, and **Start camera** (`.btn-primary`). The control bar's Start button is hidden while this card shows, so there is only one primary action. Under it, a quiet **Privacy details** link opens the Detector status sheet, which holds the honest backup-source disclosure (section 5, `health.privacy`).
 3. The user presses **Start camera**. This is the user gesture; `getUserMedia` is called here. There is **no extra priming screen** on first visit: the Ready card already says why and what happens to the video. A priming card appears only when `navigator.permissions.query({name:'camera'})` already reports `denied` (see 2.5).
 4. `RequestingCamera`: "Waiting for camera access". The rest of the page stays usable.
 5. The browser prompt is answered with Allow: `WarmingUp`, then `Watching`.
@@ -116,7 +116,7 @@ The two possible announcements are decided together after the save result arrive
 
 ### 2.3 Event library
 
-The library is a `.sheet` (modal dialog) opened from the library button, with an `.event-grid` of `.event-card`s, **newest first**.
+The library is a `.sheet` (modal dialog) opened from the library button (visible label "Library", `aria-label` "Event library, N events"; this is the one documented exception to the one-term rule, needed for width at 360 px; the sheet title stays "Event library"), with an `.event-grid` of `.event-card`s, **newest first**.
 
 - Header: "Event library", the count "{n} of 50 events", and the limit line "Keeps the latest 50 events on this device. Saves at most one every 10 seconds."
 - Empty: "No events yet / When motion is detected, a snapshot appears here." with **Start camera** (if the camera is off) so there is always a next step.
@@ -127,7 +127,7 @@ The library is a `.sheet` (modal dialog) opened from the library button, with an
   - Date and "Motion size 2.4 % of frame".
   - Buttons: **Download result**, **Download original**, **Delete** (`.btn-destructive`).
 - **Rename:** pressing Rename swaps the name for a text field (label "Event name", max 60 characters, hint "Up to 60 characters.") with **Save name** and **Cancel**. Enter saves, Esc cancels. Empty input shows the inline error "Enter a name, or cancel to keep the old one." and does not save. On save: toast and announce "Renamed to {name}". Focus returns to the Rename button.
-- **Delete (confirm, then undo):**
+- **Delete (confirm, then undo):** (alerts are `dialog.sheet.is-alert`, destructive action on top, Cancel autofocused)
   1. Delete opens the alert `alerts.deleteEvent` (Cancel on the leading side, Delete in the destructive style). **Cancel is the initial focus**, so Enter never deletes by accident.
   2. On Delete, the card disappears and the detail closes (focus goes to the next card, or to the library heading if none).
   3. A toast "Event deleted" with **Undo** appears for **8 s**. The timer pauses while the toast is hovered or has focus. Announce: "Event deleted. Undo is available."
@@ -143,10 +143,10 @@ The library works while the detector is loading or stopped.
 Controls panel order: Detection mode, Sensitivity, Minimum size.
 
 **Sliders** (see section 6 for aria):
-- Sensitivity 1 to 100, default 50. Help: "Higher catches subtle movement but may react to lighting changes." Ends labeled "Lower" and "Higher".
-- Minimum size 0.1 to 10 % of the frame, default 1.0. Help: "Ignore movement smaller than this part of the picture." Output shows "1.0 % of frame". Ends labeled "Smaller" and "Larger".
+- Sensitivity 1 to 100, default 50. Help: "Higher catches subtle movement but may react to lighting changes." The end labels ("Lower" and "Higher") live in the focus hint, not beside the track.
+- Minimum size 0.1 to 10 % of the frame, default 1.0. Help: "Ignore movement smaller than this part of the picture." Output shows "1.0 % of frame". The end labels ("Smaller" and "Larger") live in the focus hint.
 - **Standard mode:** changes apply live on `input` (boxes react at once). Nothing re-learns.
-- **Adaptive mode:** Minimum size still applies live. **Sensitivity applies when you let go** (`change`), because that rebuilds the detector's background model. On release the state goes `Watching or Motion → WarmingUp (Relearning)`. While the slider is held, a hint reads "In Adaptive mode, changes apply when you let go. The detector then learns the scene again." Keyboard users trigger `change` on each key press, so debounce the release by 300 ms before sending.
+- **Adaptive mode:** Minimum size still applies live. **Sensitivity applies when you let go** (`change`), because that rebuilds the detector's background model. On release the state goes `Watching or Motion → WarmingUp (Relearning)`. While Sensitivity is held, the hint line is replaced by "In Adaptive mode, changes apply when you let go. The detector then learns the scene again." Keyboard users trigger `change` on each key press, so debounce the release by 300 ms before sending.
 - Persist both values to the database debounced about 300 ms, merging pending changes (do not drop the other slider's value).
 
 **Mode toggle** (`.segmented`, label "Detection mode"):
@@ -181,8 +181,8 @@ Errors land inline next to the Start button, never in an alert. Focus moves to *
 Everything lives in the **Detector status** sheet (the small "i" button on the control bar). It is plain DOM and works even when the detector is broken. Values refresh at most twice a second and are not a live region.
 
 1. **Restart detector** (`.btn-secondary`): no confirmation, nothing is lost. The camera keeps running. Result: the DetectorRestarted banner and a `RELEARN`.
-2. **Reset app data** (`.btn-destructive`): opens `alerts.resetData` (Cancel leading and focused first; "Delete all" destructive). On confirm: close the database, delete it, clear stored settings, reload, and land in `LoadingOpenCV` then `Ready`. After the reload a toast says "All events and settings were deleted." and the same text is announced.
-3. **Blocked upgrade:** the DBBlocked banner asks to close other tabs and offers **Reload**. If it persists, "If something is stuck" in the status sheet lists the steps in order: reload, close other Motion Detector tabs, restart the detector, and only then reset app data.
+2. **Reset app data** (`.btn-destructive`): opens `alerts.resetData` (Cancel leading and focused first; "Delete all" destructive). On confirm: close the database, delete it, clear stored settings, reload, and land in `LoadingOpenCV` then `Ready`. If the database is blocked by another tab, `resetAllData` returns `'blocked'`: nothing is deleted yet. Show `states.ResetBlocked` (banner with **Try again**) and announce it. Never say "deleted" until the reset completes; the data goes as soon as the other tabs close. After a completed reset and reload a toast says "All events and settings were deleted." and the same text is announced.
+3. **Blocked upgrade or blocked reset:** the DBBlocked banner asks to close other tabs and offers **Reload**. If it persists, "If something is stuck" in the status sheet lists the steps in order: reload, close other Motion Detector tabs, restart the detector, and only then reset app data.
 4. **Detector restarted by the watchdog:** the DetectorRestarted banner for 3 s, a relearn, and the restart count goes up in the status sheet.
 5. **OpenCV failed:** both sources failed. Banner with **Try again** (re-runs the load: primary first, then backup).
 
@@ -235,6 +235,7 @@ Sliders and mode toggle are usable before the camera starts (they only set value
 
 - **Error banner action:** the banner's action button (Try again, Reload) sends `RETRY` (or reloads). The main Start/Stop button is never relabelled to do this job.
 - **Live regions with dialogs:** a modal `<dialog>` makes everything outside it inert, so the page's `#status` is not heard while a sheet or alert is open. Each `<dialog>` therefore holds its own `role="status"` live region (present in its markup), and `announce()` routes to the topmost open dialog's region, or to `#status` when none is open. The one-message-per-tick rule applies per region.
+- **State messages** (the message line of each state in 1.1) render in one `.status-detail` line under the pill, the first child of `.banner-region`. Banners hold actions and errors.
 - **One status source of truth.** The `.status-pill` mirrors the machine state. `#status` receives text only through one function `announce(text)` that skips identical consecutive text and never sets two messages in the same tick.
 - **Toasts are visual** and not live regions. Anything a toast says that matters is also sent through `announce` (once).
 - **Banners** are not `role="alert"`. Their text is sent through `announce` when they appear. This avoids double reads.
@@ -277,13 +278,14 @@ The linter passes on this exact JSON (`node knowledge/ux-designer-apple-hig/exam
     "Stopped":          { "title": "Stopped",                      "message": "The camera is off.", "action": "Start camera" },
     "DBBlocked":        { "title": "Close other Motion Detector tabs", "message": "Another tab is using an older version of your event library.", "action": "Reload" },
     "StorageFull":      { "title": "Storage is full",              "message": "Older events were removed to make room.", "action": "Review events" },
+    "ResetBlocked":     { "title": "Close other tabs to finish resetting", "message": "Your data is deleted as soon as the other Motion Detector tabs close.", "action": "Try again" },
     "DetectorRestarted":{ "title": "The detector restarted",       "message": "Everything is running again." },
     "Incognito":        { "title": "Private window",               "message": "Events are kept only while this window is open." }
   },
   "controls": {
     "start":   { "label": "Start camera" },
     "stop":    { "label": "Stop camera" },
-    "library": { "label": "Event library" },
+    "library": { "label": "Library", "aria": "Event library, {n} events" },
     "details": { "label": "Detector status" },
     "privacy": { "label": "Privacy details" },
     "close":   { "label": "Close" }
@@ -334,7 +336,7 @@ The linter passes on this exact JSON (`node knowledge/ux-designer-apple-hig/exam
     "delete": { "label": "Delete", "done": "Event deleted", "undo": "Undo", "undone": "Event restored" }
   },
   "alerts": {
-    "deleteEvent": { "title": "Delete this event?",              "message": "Its original and result images are removed from this device.", "actions": ["Cancel", "Delete"], "destructive": "Delete" },
+    "deleteEvent": { "title": "Delete this event?",              "message": "Its original and result images are removed from this browser.", "actions": ["Cancel", "Delete"], "destructive": "Delete" },
     "resetData":   { "title": "Delete all events and settings?", "message": "This removes every event and your settings from this browser. Files you downloaded are not affected. This can't be undone.", "actions": ["Cancel", "Delete all"], "destructive": "Delete all" }
   },
   "help": {
@@ -355,6 +357,7 @@ The linter passes on this exact JSON (`node knowledge/ux-designer-apple-hig/exam
     "resources":  { "title": "Resources" }
   },
   "announce": {
+    "ResetBlocked": "Close other tabs to finish resetting",
     "LoadingOpenCV": "Getting the detector ready",
     "OpenCVFallback": "Using a backup source",
     "Ready": "Ready. Start camera when you are.",
@@ -377,6 +380,7 @@ The linter passes on this exact JSON (`node knowledge/ux-designer-apple-hig/exam
     "privacy": {
       "title": "Your privacy",
       "message": "Video and snapshots never leave this device.",
+      "stored": "Each event saves the original snapshot, a copy with boxes, and a small thumbnail, only in this browser.",
       "backup": "If the detector can't load from this site, its file is downloaded from the jsDelivr CDN. jsDelivr can see your IP address and browser type, as with any download. Your video is never sent."
     },
     "incognito": "Private window: events are kept only while it is open."

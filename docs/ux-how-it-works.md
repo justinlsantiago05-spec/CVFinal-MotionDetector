@@ -27,13 +27,13 @@ The work also happens in a background worker, a separate helper that runs next t
 
 ## Where your events live
 
-Each event holds the original picture, the picture with boxes drawn on it, a time and a name you can change. They are stored in your browser's own database, called IndexedDB. It lives on this device, and it survives refreshing the page and closing the tab, unless your browser clears site data to free space.
+Each event holds three images: the original snapshot, a copy with boxes drawn on it, and a small thumbnail. It also has a time and a name you can change. They are stored in your browser's own database, called IndexedDB. It lives on this device, and it survives refreshing the page and closing the tab, unless your browser clears site data to free space.
 
 The app keeps the newest 50 events. When number 51 arrives, the oldest one is removed. You can delete any event yourself, and "Reset app data" in the Detector status sheet wipes every event and setting from this browser at once. Files you downloaded are not affected.
 
 ## Your privacy
 
-Your video never leaves your device. There is no server that receives it, no account, and no analytics. The camera runs only after you press **Start camera**, and it has no microphone access. Your browser shows a camera indicator while it is on. The indicator stays on while this tab is in the background, and turns off when you press **Stop camera** or leave the page.
+Your video never leaves your device. The snapshots saved with each event stay in this browser too. There is no server that receives it, no account, and no analytics. The camera runs only after you press **Start camera**, and it has no microphone access. Your browser shows a camera indicator while it is on. The indicator stays on while this tab is in the background, and turns off when you press **Stop camera** or leave the page.
 
 One honest detail: the detector's engine file is large. It is normally served from this same site. If that fails, the page downloads a copy of the same engine version from jsDelivr, a public file host, as a backup. That download tells jsDelivr your IP address and browser type, as any web download does. Your video, pictures and events are never sent.
 
@@ -48,7 +48,7 @@ Page copy is about 520 words (target 400 to 600). Reading level: plain, short se
 
 ## Resources page outline (`public/resources.html`)
 
-Headings only; `frontend-engineer` fills in the URLs. Each entry is a link with a one-line plain description, in an `<ul>`. Page title "Resources". Intro line: "Where to learn more about the pieces behind this app."
+Headings only; `frontend-engineer` fills in the URLs. Each entry is a link with a one-line plain description, in a `ul.link-list`. Page title "Resources". Intro line: "Where to learn more about the pieces behind this app."
 
 1. **Official docs**
    - **OpenCV.js**: OpenCV.js tutorials (docs.opencv.org 4.13.0); the opencv.js build used here
