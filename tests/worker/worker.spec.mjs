@@ -2,6 +2,10 @@
 // Ported from .scratch/iris/test-pipeline.mjs, .scratch/kai/test-worker.mjs and .scratch/quinn/adv.mjs.
 import { test, expect, CDN, VENDOR_URL_GLOB } from '../helpers/test.mjs';
 import { openHarness } from '../helpers/worker-harness.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const WORKER_SRC = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../public/js/cv-worker.js'), 'utf8');
 
 const INIT = (settings = {}) => ({ type: 'init', w: 320, h: 240, settings: { sensitivity: 50, minSizePct: 1, mode: 'running-average', ...settings } });
 
@@ -208,4 +212,48 @@ test.describe('failure injection', () => {
     expect(await w.nx(3000)).toMatchObject({ type: 'error', stage: 'frame', fatal: false });
     await w.ctx.close();
   });
+});
+
+// Negative control for the handle counter: a copy of the worker whose pipeline forgets `contours.get(i).delete()`
+// must make liveHandles grow (so the "flat" assertions above can really fail); the same pipeline with the delete stays flat.
+const GOOD_PIPE = `
+let g = null, k = null, cs = null, hi = null;
+function allocatePipeline(cv, w, h, s) { g = new cv.Mat(); k = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(3, 3)); cs = new cv.MatVector(); hi = new cv.Mat(); }
+function processFrame(cv, srcRGBA, s) {
+  cv.cvtColor(srcRGBA, g, cv.COLOR_RGBA2GRAY); cv.threshold(g, g, 60, 255, cv.THRESH_BINARY_INV);
+  cv.findContours(g, cs, hi, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
+  const boxes = []; for (let i = 0; i < cs.size(); i++) { const c = cs.get(i); try { boxes.push(cv.boundingRect(c)); } finally { c.delete(); } }
+  return { boxes, motionPct: 0, motionAreaPx: 0, state: 'watching' };
+}
+function updatePipelineSettings(cv, p, n) { return { relearn: false }; }
+function resetPipeline(cv) {}
+function disposePipeline() { for (const m of [g, k, cs, hi]) if (m && !m.isDeleted()) m.delete(); g = k = cs = hi = null; }
+`;
+const LEAKY_PIPE = GOOD_PIPE.replace('try { boxes.push(cv.boundingRect(c)); } finally { c.delete(); }', 'boxes.push(cv.boundingRect(c)); /* LEAK */');
+function withPipeline(body) {
+  const A = '// === PIPELINE (opencv-js-expert) ===', B = '// === END PIPELINE ===';
+  const a = WORKER_SRC.indexOf(A), b = WORKER_SRC.indexOf(B);
+  if (a < 0 || b < 0 || a !== WORKER_SRC.lastIndexOf(A) || b !== WORKER_SRC.lastIndexOf(B)) throw new Error('pipeline markers missing or not unique in cv-worker.js');
+  return WORKER_SRC.slice(0, a) + A + '\n' + body + WORKER_SRC.slice(b);
+}
+test.describe('handle counter negative control', () => {
+  for (const [name, body, leaks] of [['good', GOOD_PIPE, false], ['leaky', LEAKY_PIPE, true]]) {
+    test(`${name} pipeline copy: person frames (dark shape on the light room) ${leaks ? 'make liveHandles grow' : 'keep liveHandles flat'}`, async ({ browser, baseURL, egress }) => {
+      const ctx = await browser.newContext(); await egress.install(ctx);
+      await ctx.route(`**/js/cv-worker-${name}.js*`, (r) => r.fulfill({ contentType: 'text/javascript', body: withPipeline(body) }));
+      const { openHarness: open } = await import('../helpers/worker-harness.mjs');
+      const page = await open(ctx, baseURL);
+      const id = await page.evaluate((n) => spawn(`/js/cv-worker-${n}.js?debug=1`), name);
+      await page.evaluate((i) => next(i, 45000), id);
+      await page.evaluate((i) => send(i, { type: 'init', w: 320, h: 240, settings: {} }), id);
+      const live = async () => (await page.evaluate((i) => stats(i), id)).liveHandles;
+      const base = await live();
+      let boxes = 0;
+      for (let t = 0; t < 30; t++) { const r = await page.evaluate(([i, t]) => step(i, t, 400, t), [id, t]); boxes += r.boxes.length; }
+      expect(boxes, 'the person frames must produce contours, otherwise the control proves nothing').toBeGreaterThan(30);
+      const after = await live();
+      if (leaks) expect(after).toBeGreaterThan(base + 30); else expect(after).toBe(base);
+      await ctx.close();
+    });
+  }
 });

@@ -36,7 +36,7 @@ export default defineConfig({
   },
   projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
   webServer: {
-    command: `node knowledge/_tools/serve.mjs ${PORT} --root public`,
+    command: `node knowledge/_tools/serve.mjs ${PORT} --root ${process.env.QA_ROOT || 'public'}`,
     cwd: ROOT,
     url: `http://localhost:${PORT}/index.html`,
     reuseExistingServer: !process.env.CI,
