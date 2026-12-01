@@ -173,7 +173,8 @@ export function createDetector({
   let restarts = 0, lastRestartReason = null;
   let restartTimes = [];      // automatic restarts, for the 3-in-60-s storm guard
   let lastReplyAt = 0, nextDue = 0, initErrors = 0;
-  let curSettings = settings;
+  const normSettings = (st) => (st && st.sensitivity != null ? { ...st, sensitivity: Math.round(st.sensitivity) } : st);
+  let curSettings = normSettings(settings);
   let loadTimer = 0, watchdogTimer = 0, timerId = 0, rvfcId = 0, stallTimer = 0, scheduled = false;
   let paused = false, wasPaused = false, listening = false;
   const msSamples = [];       // worker-reported ms, last 60
@@ -298,7 +299,10 @@ export function createDetector({
         // The worker replies to every frame, even on error: an error IS the reply (docs/02 §3 step 4),
         // so it frees the pump just like a result.
         // An init/load error is NOT a frame reply, so it must not free a frame that is still in flight.
-        if (busy && msg.stage !== 'init' && msg.op !== 'init' && msg.stage !== 'load') {
+        // Only the reply to the pending frame frees it: an error echoing the pending frame's `t`, or
+        // op:'messageerror' (the frame could not be deserialized, t:null). Errors for init/settings/
+        // reset/load must not clear `busy`.
+        if (busy && ((msg.t != null && msg.t === inflightT) || msg.op === 'messageerror')) {
           busy = false; inflightT = null; clearTimeout(watchdogTimer); lastReplyAt = performance.now();
         }
         if (!msg.fatal && (msg.stage === 'init' || msg.op === 'init')) { onInitError(msg); break; }
@@ -430,7 +434,7 @@ export function createDetector({
     destroy() { api.stop(); },
     /** Post new settings to the worker (sent with `init` if it is not ready yet). */
     updateSettings(s) {
-      curSettings = { ...curSettings, ...s };
+      curSettings = normSettings({ ...curSettings, ...s });
       if (worker && ready) worker.postMessage({ type: 'settings', settings: curSettings });
     },
     /** Manual restart (health panel button): new worker, re-init, counts as a restart. No-op unless running. */
