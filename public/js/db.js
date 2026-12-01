@@ -204,6 +204,18 @@ function writeEvent(db, record, now, keep, fallbackCooldownMs) {
   });
 }
 
+/** Build the stored record from an allowlist (nothing else from the caller is stored). */
+function buildRecord(event, blobs, ts) {
+  const name = typeof event?.name === 'string' && event.name.trim()
+    ? event.name.trim().slice(0, MAX_NAME_LENGTH) : defaultEventName(ts);
+  return {
+    timestamp: ts, name,
+    motionPercent: event?.motionPercent, motionAreaPx: event?.motionAreaPx, boxCount: event?.boxCount,
+    boxes: event?.boxes, frameSize: event?.frameSize, settings: event?.settings,
+    original: blobs.original instanceof Blob ? blobs.original : undefined, result: blobs.result, thumb: blobs.thumb,
+  };
+}
+
 /**
  * Save a motion event. Returns the new id, or null when inside the cooldown (this tab's or,
  * checked again inside the write tx, another tab's).
@@ -228,15 +240,7 @@ export async function saveMotionEvent(db, event, makeBlobs, { onQuotaPruned } = 
     if (!(b.result instanceof Blob) || !(b.thumb instanceof Blob)) {
       throw new TypeError('makeBlobs must resolve {original, result, thumb} with Blob result and thumb');
     }
-    const ts = event?.timestamp ?? now;
-    const name = typeof event?.name === 'string' && event.name.trim()
-      ? event.name.trim().slice(0, MAX_NAME_LENGTH) : defaultEventName(ts);
-    const record = {
-      timestamp: ts, name,
-      motionPercent: event?.motionPercent, motionAreaPx: event?.motionAreaPx, boxCount: event?.boxCount,
-      boxes: event?.boxes, frameSize: event?.frameSize, settings: event?.settings,
-      original: b.original instanceof Blob ? b.original : undefined, result: b.result, thumb: b.thumb,
-    };
+    const record = buildRecord(event, b, event?.timestamp ?? now);
     let out;
     try {
       out = await writeEvent(db, record, now, MAX_EVENTS, st.cooldownMs);     // 4. one tx
@@ -264,6 +268,31 @@ export async function saveMotionEvent(db, event, makeBlobs, { onQuotaPruned } = 
     st.lastEventAt = previous;                      // failed save must not spend the cooldown
     throw e;
   }
+}
+
+/**
+ * Undo a delete: put the full record back with its ORIGINAL id (allowlisted fields only), prune to 50 in
+ * the same tx. Does not touch the cooldown or lastEventAt. `result` and `thumb` must be Blobs and
+ * `id` a positive integer, otherwise TypeError. Resolves with the id on tx.oncomplete.
+ * Note: if 50 newer events exist, the restored (oldest) record is pruned straight away.
+ * @param {IDBDatabase} db
+ * @param {object} record  a record previously returned by getEvent/listEvents
+ * @returns {Promise<number>}
+ */
+export async function restoreEvent(db, record) {
+  if (!record || typeof record !== 'object') throw new TypeError('restoreEvent needs a record object');
+  if (!Number.isInteger(record.id) || record.id < 1) throw new TypeError('record.id must be a positive integer');
+  if (!(record.result instanceof Blob) || !(record.thumb instanceof Blob)) {
+    throw new TypeError('record.result and record.thumb must be Blobs');
+  }
+  const ts = Number.isFinite(record.timestamp) ? record.timestamp : Date.now();
+  const rec = { id: record.id, ...buildRecord(record, record, ts) };
+  const tx = db.transaction('events', 'readwrite');
+  const events = tx.objectStore('events');
+  events.put(rec);
+  pruneInTx(events, MAX_EVENTS);
+  await txDone(tx);
+  return rec.id;
 }
 
 /**

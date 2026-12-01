@@ -27,8 +27,12 @@ for (const p of paths) {
   assert.equal(table[p]['x-frame-options'], 'DENY', p);
 }
 assert.equal(table['/vendor/opencv-4.12.0/opencv.js']['cache-control'], 'public, max-age=31536000, immutable');
-const csp = table['/']['content-security-policy-report-only'] ?? table['/']['content-security-policy'];
-assert.ok(csp, 'a CSP (Report-Only first) is set');
+// The CSP is enforced (P5-N2). A Report-Only header would replace enforcement in practice, so it must be absent.
+const csp = table['/']['content-security-policy'];
+assert.ok(csp, 'an enforcing Content-Security-Policy is set');
+assert.equal(table['/']['content-security-policy-report-only'], undefined, 'no Report-Only CSP alongside the enforcing one');
+assert.match(csp, /base-uri 'none'/, 'base-uri none');
+assert.match(csp, /form-action 'none'/, 'form-action none');
 for (const needed of ["'wasm-unsafe-eval'", "'unsafe-eval'", 'https://cdn.jsdelivr.net']) assert.ok(csp.includes(needed), `script-src needs ${needed}`);
 assert.match(csp, /connect-src[^;]*\bdata:/, 'single-file opencv.js fetches a data: URL');
 // App files set an explicit revalidation policy (matches Netlify's default), and are never immutable.

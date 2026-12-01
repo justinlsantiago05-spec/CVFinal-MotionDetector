@@ -21,3 +21,9 @@ The site is pure static: `netlify.toml` publishes `public/` with no build comman
 3. **The 10 MB caveat.** Netlify warns that files over 10 MB "may fail to upload … causing your entire deploy to fail". The self-hosted `public/vendor/opencv-4.12.0/opencv.js` is 10,872,779 bytes, so the first deploy is the real test. If the deploy fails because of that file, **stop and ask the project owner** before changing anything. The options (from `public/vendor/opencv-4.12.0/README.md`) are:
    - Make the CDN copy (fallback B) the primary and remove the vendored folder. This needs the owner's approval because it changes decision A.
    - Build a slim opencv.js (custom Emscripten build) into a new versioned folder, then point the worker at it.
+
+4. **CSP is enforced.** `public/_headers` sends `Content-Security-Policy` (not Report-Only). If a deploy preview shows CSP errors in the browser console and the app breaks, revert with one line: in `public/_headers`, rename `Content-Security-Policy:` to `Content-Security-Policy-Report-Only:`, then redeploy.
+
+5. **Deploy previews and the CSP.** Netlify deploy previews may inject their own collaboration-drawer script into the page. An enforced CSP can block that script and log an error in the console. That is harmless to the app, and production does not inject it. Check the console on production, not only on a preview.
+
+6. **Post-deploy hardening option (not done yet).** Tighten `script-src` from the jsDelivr host to the exact file URL, `https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.12.0-release.1/dist/opencv.js`. This was deferred because it cannot be tested against the real CDN before the first deploy. Test fallback B on a preview before changing it.

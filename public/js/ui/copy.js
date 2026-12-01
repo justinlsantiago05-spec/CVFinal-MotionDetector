@@ -324,6 +324,7 @@ export const COPY = {
     "privacy": {
       "title": "Your privacy",
       "message": "Video and snapshots never leave this device.",
+      "privateWindow": "In a private window, events are kept only while it is open.",
       "stored": "Each event saves the original snapshot, a copy with boxes, and a small thumbnail, only in this browser.",
       "backup": "If the detector can't load from this site, its file is downloaded from the jsDelivr CDN. jsDelivr can see your IP address and browser type, as with any download. Your video is never sent."
     },
