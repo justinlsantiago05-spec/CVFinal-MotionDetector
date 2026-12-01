@@ -234,7 +234,7 @@ body > header { position: sticky; top: 0; z-index: 20; padding-top: env(safe-are
   text-align: start; font: inherit; cursor: pointer; transition: transform var(--dur-fast) var(--ease-out);
 }
 .event-card:active { transform: scale(.98); }
-.event-card:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
+.event-card:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }   /* ring is drawn on the card; the inner button keeps no outline of its own */
 .event-card button { all: unset; display: flex; flex-direction: column; width: 100%; cursor: pointer; }
 .event-card button:focus-visible { outline: none; }
 .event-card img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--stage-bg); }
@@ -305,9 +305,14 @@ body:has(.sheet-backdrop:not([hidden])) .toast-region { bottom: auto; top: calc(
 .link-list { list-style: none; padding: 0; }
 .link-list a { display: inline-flex; align-items: center; min-height: var(--target-min); }
 /* dialog-element support (if the sheets become <dialog> + showModal) and the small confirmation alert */
-dialog.sheet { margin: 0; color: var(--text-1); }
+dialog.sheet { margin: 0; color: var(--text-1); top: auto; max-width: none; height: auto; width: auto; }   /* undo the UA dialog box model so the bottom-sheet rules apply */
+@media (min-width: 720px) { dialog.sheet { top: 50%; width: min(var(--sheet-max), calc(100% - 2 * var(--space-6))); max-height: 80dvh; } }
+dialog.sheet.is-alert { top: 50%; width: min(380px, calc(100% - 2 * var(--space-6))); }
 dialog.sheet:not([open]) { display: none; }
 dialog.sheet::backdrop { background: var(--scrim); }
 .sheet.is-alert { left: 50%; top: 50%; right: auto; bottom: auto; translate: -50% -50%; width: min(380px, calc(100% - 2 * var(--space-6))); border-radius: var(--radius-sheet); border-bottom: 1px solid var(--glass-stroke); text-align: center; }
 .sheet.is-alert .sheet-actions { justify-content: stretch; flex-direction: column-reverse; }
 .sheet.is-alert .sheet-actions .btn { width: 100%; }
+.banner-title { margin: 0; font-size: var(--text-body); font-weight: var(--weight-semibold); }
+.banner-title + .banner-text { margin-top: var(--space-1); font-size: var(--text-callout); color: var(--text-2); }
+.banner > .banner-title, .banner > .banner-text { grid-column: 2; }

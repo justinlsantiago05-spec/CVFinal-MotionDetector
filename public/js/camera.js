@@ -154,18 +154,29 @@ export function createDetector({
     }
     worker = w;
     w.onmessage = (ev) => { if (worker === w) onWorkerMessage(ev.data); };
-    w.onerror = (ev) => { if (worker === w) { console.error('worker error', ev?.message); restartWorker('worker.onerror'); } };
-    w.onmessageerror = () => { if (worker === w) restartWorker('worker.onmessageerror'); };
+    w.onerror = (ev) => {
+      if (worker !== w) return;
+      console.error('worker error', ev?.message);
+      // Before `ready` the script failed to load/parse (404, MIME, CSP): that is a load failure, not a
+      // crash. Restarting here would loop forever on a missing file.
+      if (!ready) { clearTimeout(loadTimer); onLoadFailure('The detector script failed to load.'); }
+      else restartWorker('worker.onerror');
+    };
+    w.onmessageerror = () => { if (worker === w && ready) restartWorker('worker.onmessageerror'); };
     loadTimer = setTimeout(onLoadTimeout, loadMs);
   }
 
   function onLoadTimeout() {
     if (ready || !worker) return;
-    if (!useCdn) switchToCdn('load timeout');
-    else {
-      failed = true;
-      safe(onError, { message: 'The detector did not load in time.', fatal: true, stage: 'load' });
-    }
+    onLoadFailure('The detector did not load in time.');
+  }
+
+  /** Load failed (timeout / script error): try the CDN copy once, then give up with a fatal error. */
+  function onLoadFailure(message) {
+    if (!useCdn) { switchToCdn(); return; }
+    failed = true;
+    killWorker();
+    safe(onError, { message, fatal: true, stage: 'load' });
   }
 
   function switchToCdn() {
@@ -207,7 +218,7 @@ export function createDetector({
       case 'error':
         // The worker replies to every frame, even on error: that reply frees the pump.
         if (msg.stage === 'frame' || busy) { busy = false; clearTimeout(watchdogTimer); lastReplyAt = performance.now(); }
-        if (msg.fatal && msg.stage === 'load' && !useCdn) { switchToCdn('fatal load error'); break; }
+        if (msg.fatal && msg.stage === 'load' && !useCdn) { switchToCdn(); break; }
         if (msg.fatal) { failed = true; ready = false; }
         safe(onError, { message: msg.message, fatal: !!msg.fatal, stage: msg.stage });
         break;
