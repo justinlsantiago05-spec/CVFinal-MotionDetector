@@ -79,11 +79,11 @@ function render(state, prev, event) {
   if (isError) {
     showError({ title: c.title, message: c.message, action: c.action, onAction: () => errorAction(state),
                 help: state === 'CameraDenied' ? COPY.help.cameraDenied : undefined },
-              { focus: state === 'OpenCVFailed' || (userStarted && prev === 'RequestingCamera') });
+              { focus: state === 'OpenCVFailed' || (userStarted && ['Ready', 'RequestingCamera'].includes(prev)) });
     setStatusDetail('');
   } else if (event === 'CAMERA_LOST') {                                  // Stopped + the CameraLost banner (Try again sends START)
     const l = COPY.states.CameraLost;
-    showError({ title: l.title, message: l.message, action: l.action, onAction: () => { userStarted = true; machine.send('START'); } }, { focus: false });
+    showError({ title: l.title, message: l.message, action: l.action, onAction: () => { userStarted = true; machine.send('START'); } }, { focus: true });
     setStatusDetail('');
   } else if (state === 'RequestingCamera') {
     setStatusDetail(c.message, { link: c.action, onLink: cancelRequest });   // quiet Cancel: back to Ready, no banner
@@ -176,7 +176,7 @@ function startReset() {
   // TODO(Phase 4): const r = await resetAllData(db, { onComplete: (s) => { if (s === 'deleted') { resetDeleted = true; sessionStorage flag; location.reload(); } else { resetQueued = false; show error } } });
   //   r === 'blocked' -> showResetBlocked() (never say "deleted" until onComplete('deleted')).
   //   After the reload: toast + announce COPY.resetDone.message.
-  if (simulate === 'reset-blocked') { $('health').close(); showResetBlocked(); }
+  if (simulate === 'reset-blocked') { $('health').close(); setTimeout(showResetBlocked, 0); }   // after the dialog's focus-return, so focus lands on the banner
 }
 $('reset-data').addEventListener('click', () => confirmAlert(COPY.alerts.resetData, $('reset-data'), startReset));
 if (simulate === 'incognito') showInfo({ title: COPY.states.Incognito.title, message: COPY.states.Incognito.message }, { silent: true });

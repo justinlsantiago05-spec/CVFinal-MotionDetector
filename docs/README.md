@@ -38,7 +38,7 @@ These docs are the shared context for the agent team that will build the app. Ea
 │ importScripts('/vendor/opencv-4.12.0/opencv.js') → await cv ready → 'ready'          │       │
 │ persistent Mats; per frame: RGBA→GRAY → GaussianBlur → (running-avg absdiff | MOG2)  │       │
 │ → threshold → erode/dilate → findContours → contourArea filter → boundingRect ───────┘       │
-│ reply {boxes, motionPct, ms}; always reply (even on error); delete everything on stop        │
+│ reply result{boxes,motionPct,motionAreaPx,state,ms,w,h,t}; always reply; delete all on stop  │
 └──────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 

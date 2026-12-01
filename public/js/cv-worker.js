@@ -298,7 +298,7 @@ function onFrame(msg) {
   try {
     if (debugHang) return;                              // dev-only: simulate a stuck worker (no reply)
     if (!cvLib && loadFailure) {
-      return post({ type: 'error', message: loadFailure, fatal: true, stage: 'frame', op: 'frame', source });
+      return post({ type: 'error', message: loadFailure, fatal: true, stage: 'load', op: 'frame', source }); // stage 'load' → client does CDN fallback, not a restart
     }
     if (!cvLib) throw new Error('OpenCV.js is not ready yet');
     if (brokenReason) throw new Error(`OpenCV runtime aborted earlier (${brokenReason}); restart the worker`);

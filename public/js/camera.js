@@ -14,38 +14,64 @@ const METADATA_TIMEOUT_MS = 10000;
 // Camera
 // ---------------------------------------------------------------------------------------------
 
-const streamCleanups = new WeakMap(); // stream -> remove pagehide listener
+const streamCleanups = new WeakMap(); // stream -> cleanup (pagehide + track `ended` listeners)
+
+const abortError = (msg = 'Camera request cancelled.') => new DOMException(msg, 'AbortError');
 
 /**
  * Open the camera on the main thread. Call from a user gesture (the Start button).
  * Rejects with the ORIGINAL DOMException from getUserMedia (NotAllowedError, NotFoundError,
- * NotReadableError, OverconstrainedError, ...) so the UI can map `err.name`. Unknown names
- * (e.g. NotSupportedError) must be handled by callers as a generic camera error.
- * If the page is not a secure context / has no mediaDevices, rejects with a DOMException named
- * 'SecurityError' / 'NotSupportedError'.
- * The promise can stay pending forever if the user ignores the permission prompt: show a
- * "waiting for permission" state, and pass `opts.signal` to give up. If the user grants later, the
- * late stream is stopped immediately (the camera light never stays on for an abandoned request).
+ * NotReadableError, ...) so the UI can map `err.name`. Unknown names (e.g. NotSupportedError) must be
+ * handled by callers as a generic camera error. Special cases:
+ *  - OverconstrainedError: retried exactly once, silently, with `{video:true}`.
+ *  - Insecure context / no API: DOMException 'SecurityError' / 'NotSupportedError'.
+ *  - `play()` rejection (autoplay policy etc.) is NOT surfaced as NotAllowedError (that name means
+ *    "camera permission denied"). It is wrapped as DOMException('AbortError') with a "video could not
+ *    start" message; the original error is in `err.cause`. Tracks are stopped first.
+ *  - `opts.signal`: aborting rejects PROMPTLY with AbortError, even while the permission prompt is
+ *    open (getUserMedia itself cannot be cancelled). If the user grants later, the late stream is
+ *    stopped immediately so the camera light never stays on for an abandoned request.
+ *  - `opts.onEnded`: called once if the video track ends mid-session (camera unplugged, taken by
+ *    another app: "CameraLost"). Not called by stopCamera().
  * @param {HTMLVideoElement} videoEl
  * @param {MediaTrackConstraints | {video: any}} [constraints] video constraints (or a full
  *        getUserMedia dict with a `video` key). `audio` is always forced to false.
- * @param {{signal?: AbortSignal}} [opts]
+ * @param {{signal?: AbortSignal, onEnded?: (ev: Event) => void}} [opts]
  * @returns {Promise<MediaStream>}
  */
 export async function startCamera(videoEl, constraints, opts = {}) {
   if (!globalThis.isSecureContext) throw new DOMException('Camera needs HTTPS or localhost.', 'SecurityError');
   if (!navigator.mediaDevices?.getUserMedia) throw new DOMException('Camera API is not available.', 'NotSupportedError');
-  const signal = opts.signal;
-  if (signal?.aborted) throw new DOMException('Camera request cancelled.', 'AbortError');
+  const { signal, onEnded } = opts;
+  if (signal?.aborted) throw abortError();
 
   let video = DEFAULT_VIDEO_CONSTRAINTS;
   if (constraints) video = ('video' in constraints) ? (constraints.video || true) : constraints;
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video });
 
-  // The request was abandoned while the prompt was open: release the camera right away.
-  if (signal?.aborted) { stopCamera(stream); throw new DOMException('Camera request cancelled.', 'AbortError'); }
+  // Race getUserMedia against the abort signal. A stream that arrives after abort is stopped.
+  let onAbort;
+  const aborted = new Promise((_, reject) => {
+    if (!signal) return;
+    onAbort = () => reject(abortError());
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+  aborted.catch(() => {}); // avoid an unhandled rejection when nothing is racing any more
+  const request = (v) => {
+    const p = navigator.mediaDevices.getUserMedia({ audio: false, video: v });
+    p.then((late) => { if (signal?.aborted) stopCamera(late); }, () => {});
+    return signal ? Promise.race([p, aborted]) : p;
+  };
 
+  let stream;
   try {
+    try {
+      stream = await request(video);
+    } catch (err) {
+      if (err?.name !== 'OverconstrainedError' || video === true) throw err;
+      stream = await request(true);       // M4: one silent retry with any camera
+    }
+    if (signal?.aborted) { stopCamera(stream); throw abortError(); }
+
     videoEl.muted = true;               // required for autoplay; there is no audio anyway
     videoEl.playsInline = true;         // iOS Safari: do not go fullscreen
     videoEl.setAttribute('playsinline', '');
@@ -54,28 +80,40 @@ export async function startCamera(videoEl, constraints, opts = {}) {
       const timer = setTimeout(() => reject(new DOMException('Camera gave no video.', 'AbortError')), METADATA_TIMEOUT_MS);
       videoEl.addEventListener('loadedmetadata', () => { clearTimeout(timer); resolve(); }, { once: true });
     });
+    meta.catch(() => {});
     videoEl.srcObject = stream;
     await meta;
-    await videoEl.play();
-    if (signal?.aborted) throw new DOMException('Camera request cancelled.', 'AbortError');
+    try { await videoEl.play(); } catch (e) {
+      const wrapped = new DOMException(`The camera video could not start playing (${e?.name ?? 'error'}).`, 'AbortError');
+      wrapped.cause = e;
+      throw wrapped;
+    }
+    if (signal?.aborted) throw abortError();
   } catch (err) {
-    stopCamera(stream);
-    videoEl.srcObject = null;
+    if (stream) { stopCamera(stream); videoEl.srcObject = null; }
     throw err;
+  } finally {
+    if (signal && onAbort) signal.removeEventListener('abort', onAbort);
   }
 
   const onHide = () => stopCamera(stream);
   addEventListener('pagehide', onHide);
-  streamCleanups.set(stream, () => removeEventListener('pagehide', onHide));
+  const track = stream.getVideoTracks()[0];
+  const endedHandler = (ev) => { try { onEnded?.(ev); } catch (e) { console.error(e); } };
+  if (onEnded && track) track.addEventListener('ended', endedHandler, { once: true });
+  streamCleanups.set(stream, () => {
+    removeEventListener('pagehide', onHide);
+    track?.removeEventListener('ended', endedHandler);
+  });
   return stream;
 }
 
-/** Stop every track (camera light off). Safe to call twice / with null. */
+/** Stop every track (camera light off). Safe to call twice / with null. Does not fire `onEnded`. */
 export function stopCamera(stream) {
   if (!stream) return;
-  for (const t of stream.getTracks()) t.stop();
-  streamCleanups.get(stream)?.();
+  streamCleanups.get(stream)?.();       // detach listeners first (stop() does not fire `ended`, but be safe)
   streamCleanups.delete(stream);
+  for (const t of stream.getTracks()) t.stop();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -93,12 +131,23 @@ function percentile(sortedAsc, p) {
   return sortedAsc[Math.min(sortedAsc.length - 1, Math.ceil(p * sortedAsc.length) - 1)];
 }
 
+const FATAL_RESTART_CAP = 3, FATAL_RESTART_WINDOW_MS = 60000;
+const STALL_MS = 1000;
+
 /**
  * Create the detector (worker client + frame pump). Nothing runs until start().
- * Contract callbacks: onReady({version, source}), onResult(result) (worker result unchanged, incl.
- * `state`), onError({message, fatal, stage}), onRestart(count). Extra optional: onFallback() when
- * the worker is recreated with ?opencv=cdn. By default the detector also draws the boxes on
- * `overlay` (autoDraw:false to disable). The detector never saves events.
+ * Callbacks: onReady({version, source}), onResult(result) (worker result unchanged, incl. `state`),
+ * onError({message, fatal, stage}), onRestart(count, reason) with reason 'watchdog' | 'manual' |
+ * 'fatal' | 'worker.onerror' | 'worker.onmessageerror', onFallback() when recreated with
+ * ?opencv=cdn. By default the detector also draws boxes on `overlay` (autoDraw:false to disable).
+ * The detector never saves events.
+ *
+ * Methods: start(), stop() (terminates the worker, removes listeners; start() may be called again),
+ * destroy() (= stop()), updateSettings(s), restart() (manual; no-op unless running), reset() (posts
+ * {type:'reset'}; also called automatically when a hidden tab becomes visible), retryLoad() (retry
+ * with the primary source first; not counted as a restart), stats().
+ * Fatal non-load worker errors auto-restart the worker (max 3 per 60 s); past the cap the pump stops
+ * and a fatal onError is sent so the UI can offer "Restart detector" (restart() / retryLoad()).
  * @param {{video: HTMLVideoElement, overlay?: HTMLCanvasElement, width?: number, height?: number,
  *   fps?: number, settings: object, onReady?: Function, onResult?: Function, onError?: Function,
  *   onRestart?: Function, onFallback?: Function, workerUrl?: string, autoDraw?: boolean,
@@ -111,19 +160,22 @@ export function createDetector({
 }) {
   const watchdogMs = timeouts.watchdogMs ?? WATCHDOG_MS;
   const loadMs = timeouts.loadMs ?? LOAD_TIMEOUT_MS;
+  const interval = 1000 / fps;
 
   let worker = null;
   let running = false;
   let ready = false;          // worker sent `ready` and we posted `init`
-  let failed = false;         // fatal error: pump stays off until restart()
+  let failed = false;         // fatal error: pump stays off until restart()/retryLoad()
   let busy = false;           // a frame is in flight
+  let inflightT = null;       // `t` of the frame in flight; replies with another t are stale
   let useCdn = false;
   let source = null, version = null;
-  let restarts = 0;
-  let lastReplyAt = 0, lastSend = 0;
+  let restarts = 0, lastRestartReason = null;
+  let fatalRestarts = [];     // timestamps, for the 3-in-60-s cap
+  let lastReplyAt = 0, nextDue = 0;
   let curSettings = settings;
-  let loadTimer = 0, watchdogTimer = 0, timerId = 0, rvfcId = 0, scheduled = false;
-  let paused = typeof document !== 'undefined' && document.hidden;
+  let loadTimer = 0, watchdogTimer = 0, timerId = 0, rvfcId = 0, stallTimer = 0, scheduled = false;
+  let paused = false, wasPaused = false, listening = false;
   const msSamples = [];       // worker-reported ms, last 60
   const replyTimes = [];      // performance.now() of recent replies, for fps
   let fallbackCanvas = null;
@@ -133,9 +185,11 @@ export function createDetector({
   // ---- worker lifecycle ----
   function killWorker() {
     clearTimeout(loadTimer); clearTimeout(watchdogTimer);
-    busy = false; ready = false;
+    busy = false; inflightT = null; ready = false;
     if (worker) {
       worker.onmessage = worker.onerror = worker.onmessageerror = null;
+      // Note: a `stop` posted right before terminate() is never processed (terminate is immediate).
+      // It is a courtesy for a worker that is about to be GC'd, nothing depends on it.
       try { worker.postMessage({ type: 'stop' }); } catch { /* ignore */ }
       worker.terminate();
       worker = null;
@@ -162,7 +216,11 @@ export function createDetector({
       if (!ready) { clearTimeout(loadTimer); onLoadFailure('The detector script failed to load.'); }
       else restartWorker('worker.onerror');
     };
-    w.onmessageerror = () => { if (worker === w && ready) restartWorker('worker.onmessageerror'); };
+    w.onmessageerror = () => {
+      if (worker !== w) return;
+      console.error('worker messageerror');
+      if (ready) restartWorker('worker.onmessageerror');
+    };
     loadTimer = setTimeout(onLoadTimeout, loadMs);
   }
 
@@ -186,10 +244,10 @@ export function createDetector({
     if (running) schedule();
   }
 
-  function restartWorker() {
-    restarts++;
+  function restartWorker(reason) {
+    restarts++; lastRestartReason = reason;
     spawn();
-    safe(onRestart, restarts);
+    safe(onRestart, restarts, reason);
     if (running) schedule();
   }
 
@@ -206,7 +264,9 @@ export function createDetector({
         if (running) schedule();
         break;
       case 'result': {
-        busy = false; clearTimeout(watchdogTimer);
+        // Only the reply to the frame in flight counts; a stale/duplicate reply must not free the pump.
+        if (!busy || msg.t !== inflightT) break;
+        busy = false; inflightT = null; clearTimeout(watchdogTimer);
         const now = performance.now();
         lastReplyAt = now;
         if (typeof msg.ms === 'number') { msSamples.push(msg.ms); if (msSamples.length > 60) msSamples.shift(); }
@@ -216,27 +276,52 @@ export function createDetector({
         break;
       }
       case 'error':
-        // The worker replies to every frame, even on error: that reply frees the pump.
-        if (msg.stage === 'frame' || busy) { busy = false; clearTimeout(watchdogTimer); lastReplyAt = performance.now(); }
-        if (msg.fatal && msg.stage === 'load' && !useCdn) { switchToCdn(); break; }
-        if (msg.fatal) { failed = true; ready = false; }
-        safe(onError, { message: msg.message, fatal: !!msg.fatal, stage: msg.stage });
+        // The worker replies to every frame, even on error: a stage:'frame' error is that reply.
+        if (msg.stage === 'frame' && busy) { busy = false; inflightT = null; clearTimeout(watchdogTimer); lastReplyAt = performance.now(); }
+        if (msg.fatal && msg.stage === 'load' && (msg.source ?? 'self') === 'self' && !useCdn) { switchToCdn(); break; }
+        if (msg.fatal) { onFatalError(msg); break; }
+        safe(onError, { message: msg.message, fatal: false, stage: msg.stage });
         break;
       default: break;
     }
   }
 
+  /** Fatal non-load error (Wasm abort, OOM): the worker cannot recover, so replace it (capped). */
+  function onFatalError(msg) {
+    const now = performance.now();
+    if (msg.stage === 'load') {          // already on CDN (or the worker reported cdn): nothing left to try
+      failed = true; ready = false; killWorker();
+      safe(onError, { message: msg.message, fatal: true, stage: 'load' });
+      return;
+    }
+    fatalRestarts = fatalRestarts.filter(t => now - t < FATAL_RESTART_WINDOW_MS);
+    if (fatalRestarts.length >= FATAL_RESTART_CAP) {
+      failed = true; killWorker();
+      safe(onError, { message: `The detector keeps failing: ${msg.message}`, fatal: true, stage: msg.stage });
+      return;
+    }
+    fatalRestarts.push(now);
+    safe(onError, { message: msg.message, fatal: true, stage: msg.stage, recovering: true });
+    restartWorker('fatal');
+  }
+
   // ---- frame pump ----
   function cancelSchedule() {
-    clearTimeout(timerId);
+    clearTimeout(timerId); clearTimeout(stallTimer);
     if (rvfcId && video.cancelVideoFrameCallback) video.cancelVideoFrameCallback(rvfcId);
-    rvfcId = 0; timerId = 0; scheduled = false;
+    rvfcId = 0; timerId = 0; stallTimer = 0; scheduled = false;
   }
   function schedule() {
     if (scheduled || !running || paused) return;
     scheduled = true;
-    if ('requestVideoFrameCallback' in video) rvfcId = video.requestVideoFrameCallback(tick);
-    else timerId = setTimeout(tick, 1000 / fps);
+    if ('requestVideoFrameCallback' in video) {
+      rvfcId = video.requestVideoFrameCallback(tick);
+      // Safety net: rVFC can stall (no new video frames, some browsers). Tick anyway after STALL_MS.
+      stallTimer = setTimeout(() => {
+        if (video.cancelVideoFrameCallback && rvfcId) video.cancelVideoFrameCallback(rvfcId);
+        tick();
+      }, STALL_MS);
+    } else timerId = setTimeout(tick, interval);
   }
 
   async function grabBitmap() {
@@ -251,24 +336,26 @@ export function createDetector({
   }
 
   async function tick() {
-    scheduled = false; rvfcId = 0; timerId = 0;
+    clearTimeout(stallTimer); clearTimeout(timerId);
+    scheduled = false; rvfcId = 0; timerId = 0; stallTimer = 0;
     if (!running || paused) return;
     const now = performance.now();
-    // 0.9 tolerance: rVFC fires at the camera rate, so a strict check would skip every other frame.
-    if (ready && !failed && !busy && worker && video.readyState >= 2 && video.videoWidth > 0
-        && now - lastSend >= (1000 / fps) * 0.9) {
+    // Due-time accumulator: sends average `fps` even though rVFC fires at the camera's own rate.
+    if (ready && !failed && !busy && worker && video.readyState >= 2 && video.videoWidth > 0 && now >= nextDue) {
+      nextDue += interval;
+      if (nextDue < now - interval) nextDue = now;     // we were idle/busy for a while: do not burst
       const w = worker;
-      busy = true; lastSend = now;
+      busy = true; inflightT = now;
       clearTimeout(watchdogTimer);
       watchdogTimer = setTimeout(() => { if (worker === w && busy) restartWorker('watchdog'); }, watchdogMs);
       let bmp = null;
       try {
         bmp = await grabBitmap();
-        if (worker !== w || !running) { bmp.close(); bmp = null; if (worker === w) { busy = false; clearTimeout(watchdogTimer); } }
+        if (worker !== w || !running) { bmp.close(); bmp = null; if (worker === w) { busy = false; inflightT = null; clearTimeout(watchdogTimer); } }
         else { w.postMessage({ type: 'frame', bmp, t: now }, [bmp]); bmp = null; }
       } catch (e) {
         if (bmp) bmp.close();
-        if (worker === w) { busy = false; clearTimeout(watchdogTimer); }
+        if (worker === w) { busy = false; inflightT = null; clearTimeout(watchdogTimer); }
         safe(onError, { message: `Could not read a camera frame: ${e?.message ?? e}`, fatal: false, stage: 'frame' });
       }
     }
@@ -276,35 +363,60 @@ export function createDetector({
   }
 
   function onVisibility() {
-    if (document.hidden) { paused = true; cancelSchedule(); }
-    else { paused = false; if (running) schedule(); }
+    if (document.hidden) { paused = true; wasPaused = true; cancelSchedule(); }
+    else {
+      paused = false;
+      if (wasPaused) { wasPaused = false; postReset(); }   // background model is stale after a pause
+      if (running) schedule();
+    }
   }
-  document.addEventListener('visibilitychange', onVisibility);
-  const onPageHide = () => { killWorker(); };
-  addEventListener('pagehide', onPageHide);
+  function postReset() { if (worker && ready) worker.postMessage({ type: 'reset' }); }
+  // pagehide: full stop so state stays consistent (a bfcache restore needs an explicit start()).
+  const onPageHide = () => { api.stop(); };
 
-  return {
+  const api = {
     /** Spawn the worker (if needed) and start pumping frames once it is ready. */
     start() {
       if (running) return;
-      running = true; paused = document.hidden;
+      running = true; paused = document.hidden; wasPaused = false; nextDue = 0;
+      if (!listening) {
+        document.addEventListener('visibilitychange', onVisibility);
+        addEventListener('pagehide', onPageHide);
+        listening = true;
+      }
       if (!worker) spawn();
       schedule();
     },
-    /** Stop pumping and terminate the worker. Does NOT stop the camera tracks (use stopCamera). */
+    /** Stop pumping, terminate the worker and remove listeners. Does NOT stop the camera tracks. */
     stop() {
       running = false;
       cancelSchedule();
       killWorker();
+      if (listening) {
+        document.removeEventListener('visibilitychange', onVisibility);
+        removeEventListener('pagehide', onPageHide);
+        listening = false;
+      }
       if (overlay) overlay.getContext('2d').clearRect(0, 0, overlay.width, overlay.height);
     },
+    /** Same as stop(); call when the detector is thrown away. */
+    destroy() { api.stop(); },
     /** Post new settings to the worker (sent with `init` if it is not ready yet). */
     updateSettings(s) {
       curSettings = { ...curSettings, ...s };
       if (worker && ready) worker.postMessage({ type: 'settings', settings: curSettings });
     },
-    /** Manual restart (health panel button): new worker, re-init, counts as a restart. */
-    restart() { restartWorker('manual'); },
+    /** Manual restart (health panel button): new worker, re-init, counts as a restart. No-op unless running. */
+    restart() { if (running) restartWorker('manual'); },
+    /** Ask the worker to relearn the background ({type:'reset'}). */
+    reset() { postReset(); },
+    /** After a fatal load failure: retry with the PRIMARY source first. Not a restart (no count, no onRestart). */
+    retryLoad() {
+      useCdn = false; failed = false; fatalRestarts = [];
+      if (!running) return;
+      spawn();
+      schedule();
+    },
     stats() {
       const sorted = [...msSamples].sort((a, b) => a - b);
       const now = performance.now();
@@ -313,7 +425,7 @@ export function createDetector({
         fps: span > 0 ? +((replyTimes.length - 1) / span).toFixed(1) : 0,
         msAvg: sorted.length ? +(sorted.reduce((a, b) => a + b, 0) / sorted.length).toFixed(1) : 0,
         msP95: +percentile(sorted, 0.95).toFixed(1),
-        restarts,
+        restarts, lastRestartReason,
         lastReplyAgoMs: lastReplyAt ? Math.round(now - lastReplyAt) : null,
         source, version,
         inFlight: busy ? 1 : 0,
@@ -321,6 +433,7 @@ export function createDetector({
       };
     },
   };
+  return api;
 }
 
 // ---------------------------------------------------------------------------------------------
