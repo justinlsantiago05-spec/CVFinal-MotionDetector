@@ -7,11 +7,16 @@ let errorBanner = null;
 const infoQueue = [];
 let infoShown = null;
 
-function build(kind, { title, message, action, onAction, onClose }) {
+function build(kind, { title, message, action, onAction, help }) {
   const el = document.createElement('div');
   el.className = 'banner'; el.dataset.kind = kind;
   const t = document.createElement('p'); t.className = 'banner-title'; t.textContent = title; el.append(t);
   if (message) { const p = document.createElement('p'); p.className = 'banner-text'; p.textContent = message; el.append(p); }
+  if (help) {   // "How do I do this?" disclosure
+    const d = document.createElement('details'); const sm = document.createElement('summary'); sm.textContent = help.link;
+    const ol = document.createElement('ol'); help.steps.forEach((x) => { const li = document.createElement('li'); li.textContent = x; ol.append(li); });
+    d.append(sm, ol); el.append(d);
+  }
   let btn = null;
   if (action) {
     btn = document.createElement('button'); btn.type = 'button'; btn.className = 'btn btn-secondary banner-action'; btn.textContent = action;

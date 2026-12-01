@@ -142,9 +142,9 @@ Each agent's model (`model:` field), first name and personality are listed in `d
 - `resetAllData(db, {onComplete} = {}) → 'deleted' | 'blocked'` (`'blocked'` = NOT yet deleted; `onComplete('deleted'|'error')` fires once the queued delete finishes)
 
 **`camera.js` exports** (ES module)
-- `startCamera(videoEl, constraints?) → stream`
+- `startCamera(videoEl, constraints?, {signal, onEnded}?) → stream` (aborting `signal` rejects promptly with `AbortError`, even while the permission prompt is open; `onEnded` fires if the video track ends mid-session (CameraLost); exactly one silent retry with `{video:true}` on `OverconstrainedError`; a `play()` rejection is not surfaced as `NotAllowedError`)
 - `stopCamera(stream)`
-- `createDetector({video, overlay, width:320, height:240, fps:12, settings, onReady, onResult, onError, onRestart}) → {start(), stop(), updateSettings(s), restart(), stats()}`
+- `createDetector({video, overlay, width:320, height:240, fps:12, settings, onReady, onResult, onError, onRestart(count, reason), onFallback, autoDraw (default true), workerUrl, timeouts (test-only)}) → {start(), stop(), updateSettings(s), restart(), reset(), retryLoad(), stats()}`. `reset()` posts `{type:'reset'}` and is also called automatically when a hidden tab becomes visible. `retryLoad()` retries loading with the primary source first and does not count as a restart. `stats()` also returns `paused`.
 - `drawBoxes(overlay, boxes, srcW, srcH)`
 - `captureSnapshot(video, boxes, srcW, srcH, {width:640, quality:0.7}) → Promise<Blob>` (the **original** frame, no boxes)
 - `captureResult(video, boxes, srcW, srcH, {width:640, quality:0.7}) → Promise<Blob>` (frame with boxes drawn)

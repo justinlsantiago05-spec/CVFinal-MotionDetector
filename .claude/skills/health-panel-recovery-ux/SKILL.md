@@ -21,7 +21,7 @@ Source: `docs/expert-roster.md` §3 and §4. The project rules are in `CLAUDE.md
 
 ## Recovery actions
 - **Restart detector:** terminate and recreate the worker, re-init, keep the camera running.
-- **Reset app data:** destructive confirm → `resetAllData()` (close DB, delete DB, reload).
+- **Reset app data:** destructive confirm → `resetAllData(db, {onComplete})`. If it returns `'deleted'`, reload. If it returns `'blocked'` (NOT yet deleted), show `states.ResetBlocked` ("Close other tabs of this app") and wait for `onComplete('deleted')`; reload only then (`'error'` shows the error state). "Try again" must not call `deleteDatabase` again while the first delete is still queued; it only re-shows the waiting state.
 - Link to "Troubleshooting" help text that mirrors docs/06 (DevTools steps) in user language.
 
 ## Rules
