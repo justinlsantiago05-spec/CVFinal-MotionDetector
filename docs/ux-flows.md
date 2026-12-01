@@ -29,6 +29,10 @@ stateDiagram-v2
   RequestingCamera --> CameraDenied: CAMERA_DENIED
   RequestingCamera --> CameraBusy: CAMERA_BUSY
   RequestingCamera --> NoCamera: NO_CAMERA
+  RequestingCamera --> CameraUnavailable: CAMERA_UNAVAILABLE
+  RequestingCamera --> Ready: CANCEL (quiet, no banner)
+  Ready --> InsecureContext: INSECURE (checked before starting)
+  CameraUnavailable --> RequestingCamera: RETRY
   CameraDenied --> RequestingCamera: RETRY
   CameraBusy --> RequestingCamera: RETRY
   NoCamera --> RequestingCamera: RETRY
@@ -49,6 +53,7 @@ stateDiagram-v2
 ```
 
 **Global events** (valid in any state, as in `knowledge/frontend-engineer/examples/01-ui-state-machine.mjs`):
+- `CAMERA_LOST` (the camera track ended mid-session): go to `Stopped` and show the error banner `states.CameraLost` with **Try again** (sends `START`). Announce title and message.
 - `DETECTOR_RESTARTED`: stay in the same state; show the info banner `states.DetectorRestarted` for 3 s. After a restart the detector must relearn, so also send `RELEARN` when the state is Watching or Motion.
 - `RESET_DATA`: go to `LoadingOpenCV` (the page reloads).
 
@@ -69,10 +74,13 @@ Copy keys are in the deck (section 5). "Announce" is the single polite message s
 | LoadingOpenCV + fallback | `loading` | Using a backup source / its file is loading from a backup source (jsDelivr). Your video is never sent. | Privacy details (link) | "Using a backup source" (once) | Replaces the message in place; no focus move. The Privacy details link opens the status sheet. |
 | OpenCVFailed | `error` | The detector couldn't load / Check your connection and try again. | Try again | title and message together as one string | Error banner. Focus moves to Try again. |
 | Ready | `ready` | Ready when you are / Video stays on this device and is never uploaded. | Start camera | "Ready. Start camera when you are." | The only primary action on screen. A **Privacy details** link opens the status sheet. |
-| RequestingCamera | `loading` | Waiting for camera access / Choose Allow in your browser's prompt. | none | "Waiting for camera access" | Never blocks the rest of the UI. The prompt may never be answered. |
+| RequestingCamera | `loading` | Waiting for camera access / Choose Allow in your browser's prompt. | none | "Waiting for camera access" | A quiet **Cancel** action returns to Ready with no banner (camera.js rejects with `AbortError`, which the UI treats as a cancel, never as an error). Never blocks the rest of the UI. The prompt may never be answered. |
 | CameraDenied | `error` | Camera access is off / Turn it on from the camera icon in the address bar, then try again. | Try again | title and message | Banner plus "How do I do this?" disclosure. Focus moves to Try again. No modal. |
 | CameraBusy | `error` | Your camera is busy / Another app is using it. Close that app, then try again. | Try again | title and message | Same pattern. |
 | NoCamera | `error` | No camera found / Connect a camera, then try again. | Try again | title and message | Same pattern. |
+| CameraUnavailable | `error` | The camera can't start / Something stopped it. Close other apps that use the camera, then try again. | Try again | title and message | Generic fallback. Same pattern. |
+| InsecureContext | `error` | This page isn't secure / The camera needs a secure connection (HTTPS). Open this site with https://, then reload. | Reload | title and message | Checked before `getUserMedia`; Start camera is not attempted. |
+| CameraLost (banner over Stopped) | `stopped` | The camera disconnected / It stopped sending video. Check the connection, then try again. | Try again | title and message | Track ended mid-session. Focus moves to Try again. |
 | WarmingUp | `warming` | Learning the scene / Hold still for a moment. Alerts and saves start when it's done. | Stop camera | "Learning the scene" | Boxes may show; alerts and saves are suppressed. |
 | WarmingUp (Relearning) | `warming` | Learning the scene again / Your change needs a fresh look. Alerts and saves resume in a few seconds. | Stop camera | "Learning the scene again" | Entered on `RELEARN`. |
 | Watching ("working") | `watching` | Watching | Stop camera | "Watching for motion" (once on entry) | Sliders live. |
@@ -155,7 +163,7 @@ Controls panel order: Detection mode, Sensitivity, Minimum size.
 - Changing mode sends `RELEARN` and shows the Relearning message. The detector must learn again, whichever way you switch.
 - Plain-words explanation of the warm-up, used in the help text of both the page and the status sheet: the detector first studies a few seconds of the scene so it knows what "normal" looks like. Until it has, it would mistake everything for movement, so alerts and saves wait.
 
-**Warm-up rules** (apply at start, after `RELEARN`, after Paused, after a restart):
+**Warm-up rules** (apply at start, after `RELEARN`, after returning from a hidden tab, after a restart). Returning from a hidden tab triggers a background reset, so no alerts or saves happen until the worker's `state` stops being `warming-up`:
 - Duration about 30 frames, roughly 2 to 3 seconds. Show a shimmer on the pill (static text with reduced motion).
 - Alerts, announcements for motion and saves are suppressed. Boxes may still draw, but dimmed.
 - Sliders stay usable. Moving Sensitivity during Relearning restarts the count once.
@@ -168,11 +176,15 @@ Controls panel order: Detection mode, Sensitivity, Minimum size.
 | First visit, user presses Start camera | Straight to the browser prompt (no priming screen). |
 | Permission already `denied` (where `permissions.query` works) | When the user presses Start camera, skip the call and show the CameraDenied banner with "How do I do this?" right away. The steps are in `help.cameraDenied`. |
 | Prompt ignored | Stay in RequestingCamera with the hint text. After 10 s, nothing else changes. No nagging. |
-| `NotReadableError` | CameraBusy banner. |
+| Page is not a secure context (`!isSecureContext`, checked before starting) | InsecureContext banner with **Reload**. `getUserMedia` is not called. |
+| `NotAllowedError` | CameraDenied banner. |
 | `NotFoundError` | NoCamera banner. |
-| `NotAllowedError` | CameraDenied banner. Also covers an `http://` page; production is HTTPS, so treat it as denied. |
-| `OverconstrainedError` | Silent retry with `{video:true}` (camera-media-expert); no UI unless that fails. |
-| Anything else (`NotSupportedError`, `AbortError`, `SecurityError`, unknown) | Map to CameraBusy copy. It has a fix and a **Try again** action. |
+| `NotReadableError` | CameraBusy banner. |
+| `SecurityError`, `NotSupportedError`, or any other name | CameraUnavailable banner with **Try again**. |
+| `OverconstrainedError` | camera.js retries silently once with `{video:true}`; no UI unless that also fails (then it maps by the new error's name). |
+| `play()` rejection | camera.js wraps it; it never reaches the UI as `NotAllowedError`. |
+| User presses **Cancel** while waiting | camera.js rejects promptly with `AbortError`. UI goes to Ready, no banner. |
+| Track ends mid-session | `CAMERA_LOST`: Stopped plus the CameraLost banner. |
 
 Errors land inline next to the Start button, never in an alert. Focus moves to **Try again**.
 
@@ -184,7 +196,7 @@ Everything lives in the **Detector status** sheet (the small "i" button on the c
 2. **Reset app data** (`.btn-destructive`): opens `alerts.resetData` (Cancel leading and focused first; "Delete all" destructive). On confirm: close the database, delete it, clear stored settings, reload, and land in `LoadingOpenCV` then `Ready`. If the database is blocked by another tab, `resetAllData` returns `'blocked'`: nothing is deleted yet. Show `states.ResetBlocked` (banner with **Try again**) and announce it. Never say "deleted" until the reset completes; the data goes as soon as the other tabs close. After a completed reset and reload a toast says "All events and settings were deleted." and the same text is announced.
 3. **Blocked upgrade or blocked reset:** the DBBlocked banner asks to close other tabs and offers **Reload**. If it persists, "If something is stuck" in the status sheet lists the steps in order: reload, close other Motion Detector tabs, restart the detector, and only then reset app data.
 4. **Detector restarted by the watchdog:** the DetectorRestarted banner for 3 s, a relearn, and the restart count goes up in the status sheet.
-5. **OpenCV failed:** both sources failed. Banner with **Try again** (re-runs the load: primary first, then backup).
+5. **OpenCV failed:** both sources failed. Banner with **Try again**, which calls `detector.retryLoad()` (primary first, then backup). No "detector restarted" banner is shown for this.
 
 ### 2.7 Detector status sheet (health and About)
 
@@ -266,10 +278,13 @@ The linter passes on this exact JSON (`node knowledge/ux-designer-apple-hig/exam
     "OpenCVFallback":   { "title": "Using a backup source",        "message": "The detector couldn't load from this site, so its file is loading from a backup source (jsDelivr). Your video is never sent." },
     "OpenCVFailed":     { "title": "The detector couldn't load",   "message": "Check your connection and try again.", "action": "Try again" },
     "Ready":            { "title": "Ready when you are",           "message": "Video stays on this device and is never uploaded.", "action": "Start camera" },
-    "RequestingCamera": { "title": "Waiting for camera access",    "message": "Choose Allow in your browser's prompt." },
+    "RequestingCamera": { "title": "Waiting for camera access",    "message": "Choose Allow in your browser's prompt.", "action": "Cancel" },
     "CameraDenied":     { "title": "Camera access is off",         "message": "Turn it on from the camera icon in the address bar, then try again.", "action": "Try again" },
     "CameraBusy":       { "title": "Your camera is busy",          "message": "Another app is using it. Close that app, then try again.", "action": "Try again" },
     "NoCamera":         { "title": "No camera found",              "message": "Connect a camera, then try again.", "action": "Try again" },
+    "CameraUnavailable":{ "title": "The camera can't start",         "message": "Something stopped it. Close other apps that use the camera, then try again.", "action": "Try again" },
+    "InsecureContext":  { "title": "This page isn't secure",         "message": "The camera needs a secure connection (HTTPS). Open this site with https://, then reload.", "action": "Reload" },
+    "CameraLost":       { "title": "The camera disconnected",       "message": "It stopped sending video. Check the connection, then try again.", "action": "Try again" },
     "WarmingUp":        { "title": "Learning the scene",           "message": "Hold still for a moment. Alerts and saves start when it's done." },
     "Relearning":       { "title": "Learning the scene again",     "message": "Your change needs a fresh look. Alerts and saves resume in a few seconds." },
     "Watching":         { "title": "Watching" },

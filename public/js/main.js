@@ -142,13 +142,25 @@ $('restart-detector').addEventListener('click', () => {
   showInfo({ title: COPY.states.DetectorRestarted.title, message: COPY.states.DetectorRestarted.message }, { autoDismissMs: 3000 });
   machine.send('DETECTOR_RESTARTED'); machine.send('RELEARN');
 });
-$('reset-data').addEventListener('click', () => {
-  confirmAlert(COPY.alerts.resetData, $('reset-data'), () => {
-    // TODO(Phase 4): resetAllData(db, {onComplete}) -> 'blocked' => show ResetBlocked (never say "deleted" yet);
-    //   onComplete('deleted') => set a flag, reload, then toast + announce COPY.resetDone.message.
-    if (simulate === 'reset-blocked') { showError({ title: COPY.states.ResetBlocked.title, message: COPY.states.ResetBlocked.message, action: COPY.states.ResetBlocked.action, onAction: () => $('reset-data').click() }, { focus: true }); $('health').close(); }
-  });
-});
+// Reset flow. A delete may be queued behind another tab. While one is queued, Try again must NEVER call resetAllData /
+// deleteDatabase again: it only re-shows the guidance, or reloads once onComplete('deleted') has fired.
+let resetQueued = false, resetDeleted = false;
+function showResetBlocked() {
+  const c = COPY.states.ResetBlocked;
+  showError({ title: c.title, message: c.message, action: c.action, onAction: () => {
+    if (resetDeleted) { location.reload(); return; }          // the queued delete finished
+    showResetBlocked();                                         // still waiting: re-show guidance only (no second delete)
+  } }, { focus: true });
+}
+function startReset() {
+  if (resetQueued) { showResetBlocked(); return; }
+  resetQueued = true;
+  // TODO(Phase 4): const r = await resetAllData(db, { onComplete: (s) => { if (s === 'deleted') { resetDeleted = true; sessionStorage flag; location.reload(); } else { resetQueued = false; show error } } });
+  //   r === 'blocked' -> showResetBlocked() (never say "deleted" until onComplete('deleted')).
+  //   After the reload: toast + announce COPY.resetDone.message.
+  if (simulate === 'reset-blocked') { $('health').close(); showResetBlocked(); }
+}
+$('reset-data').addEventListener('click', () => confirmAlert(COPY.alerts.resetData, $('reset-data'), startReset));
 if (simulate === 'incognito') showInfo({ title: COPY.states.Incognito.title, message: COPY.states.Incognito.message }, { silent: true });
 if (simulate === 'db-blocked') showError({ title: COPY.states.DBBlocked.title, message: COPY.states.DBBlocked.message, action: COPY.states.DBBlocked.action, onAction: () => location.reload() }, { focus: true });
 

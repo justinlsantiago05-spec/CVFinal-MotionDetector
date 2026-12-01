@@ -21,9 +21,11 @@ export function showToast(text, { actionLabel, onAction, onEnd, duration = 4000 
   const handle = {
     dismiss(acted = false) {
       if (done) return; done = true; clearTimeout(t); el.remove(); if (current === handle) current = null;
+      if (!host.childElementCount && host.matches(':popover-open')) host.hidePopover();
       if (!acted) onEnd?.();
     },
   };
   host.append(el); current = handle; arm();
+  if (host.showPopover && !host.matches(':popover-open')) host.showPopover();   // top layer: stays above (and reachable inside) an open modal dialog
   return handle;
 }
