@@ -13,7 +13,7 @@ Source: `docs/expert-roster.md` §3 and §4. The project rules are in `CLAUDE.md
 ```js
 gray.convertTo(gray32, cv.CV_32F);
 if (firstFrame) { gray32.copyTo(bg32); firstFrame = false; }
-cv.addWeighted(gray32, ALPHA, bg32, 1 - ALPHA, 0, bg32);   // ALPHA 0.02–0.1
+cv.addWeighted(gray32, ALPHA, bg32, 1 - ALPHA, 0, bg32);   // ALPHA 0.05 shipped (range 0.02–0.1)
 bg32.convertTo(bg8, cv.CV_8U);
 cv.absdiff(gray, bg8, diff);
 ```
@@ -27,5 +27,5 @@ cv.absdiff(gray, bg8, diff);
 - Always `mog.delete()` on stop.
 
 ## Warm-up and robustness
-- Ignore the first ~30 frames (auto-exposure, model learning). Report `state: 'warming-up'` (also after every sensitivity change in MOG2 mode, since MOG2 is recreated). No alerts or event saves while warming up.
-- Use `copyTo`, **not** `clone()`. `clone()` was shallow in some Emscripten builds; 4.13 patches it but our 4.12 builds (A and B) may not.
+- Shipped warm-up: **5 frames for running-average**, **30 for MOG2** (a fresh MOG2 calls ~100 % of the first frame motion). Pre-blur: **21×21 Gaussian for running-average, 5×5 for MOG2** (MOG2 rejects flicker itself). MOG2 `varThreshold = round(64 - 0.56·s)`, history 500, mask threshold 200. Report `state: 'warming-up'` (also after every sensitivity change in MOG2 mode, since MOG2 is recreated). No alerts or event saves while warming up.
+- Use `copyTo`, **not** `clone()`. `clone()` was shallow in some Emscripten builds; 4.13 patches it, but our 4.12 builds (A and B) may not.

@@ -21,6 +21,12 @@ video.srcObject = stream; video.muted = true; video.playsInline = true; await vi
 - **Window-only API.** It never runs in the worker.
 - The prompt may never be answered. Show "Waiting for permission…" and keep the rest of the UI usable.
 
+## Shipped `startCamera(video, constraints?, {signal, onEnded})`
+- Aborting `signal` rejects **promptly** with `AbortError`, even while the permission prompt is still open.
+- `onEnded` fires if the video track ends mid-session (CameraLost, e.g. the device is unplugged).
+- `OverconstrainedError` gets **exactly one silent retry** with `{video:true}`; a second failure is surfaced.
+- A `video.play()` rejection (or no video metadata in time) is wrapped as `AbortError`. It is **not** reported as `NotAllowedError`, so the UI never shows a false "permission denied".
+
 ## Errors → messages (copy owned by Wren)
 `NotAllowedError` (denied / http / policy) · `NotSupportedError` (seen in headless Chromium; not in MDN's list, so always map unknown names to a generic error) · `NotFoundError` (no camera) · `NotReadableError` (**camera busy in another app**) · `OverconstrainedError` (retry with `{video:true}`) · `SecurityError` · `AbortError` · `TypeError` (insecure context).
 

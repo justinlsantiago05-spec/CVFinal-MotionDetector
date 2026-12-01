@@ -19,5 +19,5 @@ Source: `docs/expert-roster.md` §3 and §4. The project rules are in `CLAUDE.md
 - `onblocked` → banner "Close other tabs of this app".
 - On success: `db.onversionchange = () => { db.close(); banner('Updated in another tab — reload') }` and `db.onclose = …`.
 - **8 s open timeout** → reject with `DBOpenTimeout` (the health panel shows "DB blocked"). `openDB({onBlocked, onVersionChange, onClose, timeoutMs})` takes these hooks as options; the defaults above apply when omitted.
-- **Reset/delete:** `resetAllData(db, {onComplete})` returns `'deleted'` or `'blocked'` (blocked = NOT yet deleted; the delete is queued and `onComplete('deleted'|'error')` fires when it finishes). Never tell the user data is gone while it is `'blocked'`. Batch delete: `deleteEvents(db, ids)`.
+- **Reset/delete:** `resetAllData(db, {onComplete})` returns `'deleted'` or `'blocked'` (blocked = NOT yet deleted; the delete is queued and `onComplete('deleted'|'error')` fires when it finishes). Never tell the user data is gone while it is `'blocked'`. Deletes are immediate (`deleteEvent`, `deleteEvents(db, ids)`, `clearEvents`); Undo re-adds the in-memory record with `restoreEvent(db, record)`. There is no `snapshot` field and no pagehide flush.
 - Same-origin only: each deploy preview has its own empty DB. In private browsing the data is in-memory only.

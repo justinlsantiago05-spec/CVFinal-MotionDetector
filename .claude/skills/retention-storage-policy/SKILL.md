@@ -20,5 +20,6 @@ Source: `docs/expert-roster.md` §3 and §4. The project rules are in `CLAUDE.md
 - Quota error → prune to 20, report it through the optional 4th argument `saveMotionEvent(db, event, makeBlobs, {onQuotaPruned})`, keep running. If it still cannot save, throw `StorageFullError`.
 - `history`: one row per camera session; prune to 200.
 - **Reset all data**: `resetAllData(db, {onComplete})` closes the DB and deletes `motion-detector`. It returns `'deleted'` or `'blocked'`; `'blocked'` means NOT yet deleted, so wait for `onComplete('deleted'|'error')` before reloading or claiming data is gone.
-- **Batch delete**: `deleteEvents(db, ids)` removes many events in one transaction (missing ids ignored); use it to flush deferred Undo deletes on pagehide.
+- **Deletes are immediate**: `deleteEvent(db, id)` / `deleteEvents(db, ids)` (batch, one transaction, missing ids ignored) / `clearEvents(db)` remove data at once. There is **no deferred delete and no pagehide flush**.
+- **Undo**: the UI keeps the deleted record (with its `original`, `result`, `thumb` Blobs) in memory and calls `restoreEvent(db, record)` (re-`put` by id plus prune to 50 in one transaction; the record needs a positive integer `id` and Blob `result` and `thumb`, else `TypeError`). If 50 newer events exist, the restored oldest record is pruned straight away. It does not touch the cooldown.
 - UX (Wren): show "Keeps the latest 50 events" and the cooldown in plain words. Privacy (SEC): data never leaves the device, and deletion is real.

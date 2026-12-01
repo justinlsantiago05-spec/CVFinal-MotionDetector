@@ -40,6 +40,12 @@ function cvReady(ms = 30000) {
 cvReady().then(c => postMessage({ type: 'ready', version: c.getVersionString?.(), source }))
          .catch(err => postMessage({ type: 'error', fatal: true, stage: 'load', source, message: String(err) }));
 ```
+## Shipped protocol details
+- Errors carry `op` and, for load errors, `source:'self'|'cdn'`. Frame errors echo `t`.
+- A frame sent before `ready` gets a **non-fatal** `error{stage:'frame'}`; init/settings/reset/stop sent before `ready` are queued. A failed `init` leaves the worker un-inited.
+- Fatal `stage:'load'` → recreate with `?opencv=cdn`. Fatal with any other stage → terminate and recreate, capped at 3 in 60 s.
+- `?debug=1` enables `debug-stats`, `debug-hang`, `debug-throw`, `debug-abort` for tests.
+
 ## Main-thread side
 - If no `ready` arrives in 45 s, or a fatal `load` error arrives with `source: 'self'`: `worker.terminate()` and recreate it as `new Worker('/js/cv-worker.js?opencv=cdn')`. This covers "file loaded but failed to initialize".
 - Show "Loading OpenCV…" with elapsed seconds, then "Ready (OpenCV 4.12.0, self-hosted)" or "(4.12.0, CDN backup)".

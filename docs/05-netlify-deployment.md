@@ -108,7 +108,7 @@ Netlify header rules (official docs):
   - **opencv.js also needs `'unsafe-eval'`.** Its Embind glue evaluates strings; without it `cv` is never defined (`EvalError`).
   - The single-file build `fetch()`es its embedded `data:` Wasm, so add **`connect-src data:`**. It works without, through a fallback, but logs a violation.
   - Workers need `worker-src 'self'`. The CDN host (fallback B) goes in `script-src` and `connect-src`.
-  - The verified policy is in `knowledge/netlify-deploy-expert/examples/example-site/public/_headers`. Ship it as `Content-Security-Policy-Report-Only` first.
+  - The verified policy is in `knowledge/netlify-deploy-expert/examples/example-site/public/_headers`. The shipped `public/_headers` **enforces** it (`Content-Security-Policy`, plus `base-uri 'none'` and `form-action 'none'`): Report-Only has no reporting endpoint here, so it would protect nothing. Privacy review (docs/privacy-review.md) found 0 violations on paths A and B in Chromium. Revert = rename the header to `-Report-Only` (README).
 
 ## 6. Netlify-specific gotchas
 

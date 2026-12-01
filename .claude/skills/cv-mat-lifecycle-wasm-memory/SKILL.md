@@ -22,5 +22,6 @@ Source: `docs/expert-roster.md` §3 and §4. The project rules are in `CLAUDE.md
 6. Main thread mirrors: `bitmap.close()` after drawing; `URL.revokeObjectURL` for gallery images.
 
 ## Verify
+- With `?debug=1`, post `{type:'debug-stats'}`: `liveHandles` counts every live Embind object. Shipped steady state is **10 for running-average and 11 for MOG2** (the extra one is the MOG2 object). It must stay constant across frames and be 0 after `stop`. A frame error, a failed `init` and a MOG2 swap must not change it.
 - Dev counter: wrap Mat creation and deletion and assert `live === persistentCount` after each frame.
 - Chrome Task Manager: the worker's memory footprint is flat over 10 minutes (see `soak-leak-testing`).
