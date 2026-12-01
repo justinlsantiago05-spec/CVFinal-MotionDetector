@@ -446,25 +446,132 @@ function handleDebug(msg) {
 // Memory check: with ?debug=1, {type:'debug-stats'} returns liveHandles. After init it must equal
 // 1 (src) + your persistent handle count, stay constant across frames, and be 0 after `stop`.
 
-let pipeSettings = null;                                // STUB state
+// ---- Tuning (docs/01 §5, skill slider-parameter-mapping; measured in knowledge/opencv-js-expert/docs/06) ----
+const PIPE = Object.freeze({
+  ALPHA: 0.05,             // running-average learning rate (0.02–0.1; lower = longer ghost trail)
+  BLUR_RA: 21,             // GaussianBlur kernel, running average (odd)
+  BLUR_MOG2: 5,            // GaussianBlur kernel, MOG2 (MOG2 rejects flicker itself; small blur keeps boxes tight)
+  MOG2_HISTORY: 500,
+  MOG2_FG_LEVEL: 200,      // MOG2 mask: 255 = foreground, 127 = shadow → keep > 200 only
+  ERODE_ITER: 1,
+  DILATE_ITER: 2,
+  WARMUP_RA: 5,            // frames: running average settles after ~5 (example 02)
+  WARMUP_MOG2: 30,         // frames: a new MOG2 calls ~100 % of the first frame motion (example 03)
+  TRIGGER_PCT: 1,          // motion frame needs motionPct ≥ this …
+  DEBOUNCE_FRAMES: 3,      // … for this many consecutive frames before state 'motion'
+});
 
-function allocatePipeline(cv, w, h, s) {               // STUB: allocates nothing
+/** Pure slider mappings (exported to QA via the worker scope; unit-testable). */
+function thresholdFromSensitivity(s) { return Math.round(60 - 0.5 * s); }          // 1→60 (rounded), 50→35, 100→10
+function varThresholdFromSensitivity(s) { return Math.round(64 - 0.56 * s); }      // 1→63, 50→36, 100→8
+function minAreaFromPct(pct, w, h) { return (pct / 100) * w * h; }                 // 1 % of 320×240 = 768 px²
+
+// ---- Private state (all persistent handles live here) ----
+let pipeSettings = null;
+let pW = 0, pH = 0;
+let gray = null, gray32 = null, bg32 = null, bg8 = null, diff = null, mask = null;
+let kernel = null, contours = null, hierarchy = null, mog = null;
+let bgEmpty = true;                                     // running average: seed bg32 from the next frame
+let warmupLeft = 0;                                     // frames still reported as 'warming-up'
+let motionStreak = 0;                                   // consecutive motion frames (debounce)
+const ANCHOR = { x: -1, y: -1 };                        // plain JS objects: no delete needed
+
+function allocatePipeline(cv, w, h, s) {
+  disposePipeline();                                    // defensive: the framework already did, idempotent anyway
+  pW = w; pH = h;
   pipeSettings = { ...s };
+  try {
+    gray = new cv.Mat(h, w, cv.CV_8UC1);
+    gray32 = new cv.Mat(h, w, cv.CV_32FC1);
+    bg32 = new cv.Mat(h, w, cv.CV_32FC1);
+    bg8 = new cv.Mat(h, w, cv.CV_8UC1);
+    diff = new cv.Mat(h, w, cv.CV_8UC1);               // running average: |gray − bg|; MOG2: the raw fg mask
+    mask = new cv.Mat(h, w, cv.CV_8UC1);
+    kernel = cv.getStructuringElement(cv.MORPH_ELLIPSE, { width: 3, height: 3 });
+    contours = new cv.MatVector();
+    hierarchy = new cv.Mat();
+    resetPipeline(cv);                                  // creates MOG2 if needed, starts warm-up
+  } catch (e) {
+    disposePipeline();
+    throw e;
+  }
 }
 
-function processFrame(cv, srcRGBA, s) {                 // STUB: no motion detection yet
-  return { boxes: [], motionPct: 0, motionAreaPx: 0, state: 'watching' };
+function processFrame(cv, srcRGBA, s) {
+  const st = s || pipeSettings;
+  const isMog2 = !!mog;                                 // mode is fixed between resets (mode change → relearn)
+  const k = isMog2 ? PIPE.BLUR_MOG2 : PIPE.BLUR_RA;
+
+  cv.cvtColor(srcRGBA, gray, cv.COLOR_RGBA2GRAY);
+  cv.GaussianBlur(gray, gray, { width: k, height: k }, 0);
+
+  if (isMog2) {
+    mog.apply(gray, diff);                              // learningRate −1 = automatic
+    cv.threshold(diff, mask, PIPE.MOG2_FG_LEVEL, 255, cv.THRESH_BINARY);   // drop shadows (127)
+  } else {
+    gray.convertTo(gray32, cv.CV_32F);
+    if (bgEmpty) { gray32.copyTo(bg32); bgEmpty = false; }
+    bg32.convertTo(bg8, cv.CV_8U);                      // compare against the model BEFORE updating it
+    cv.absdiff(gray, bg8, diff);
+    cv.addWeighted(gray32, PIPE.ALPHA, bg32, 1 - PIPE.ALPHA, 0, bg32);   // no accumulateWeighted in opencv.js
+    cv.threshold(diff, mask, thresholdFromSensitivity(st.sensitivity), 255, cv.THRESH_BINARY);
+  }
+  cv.erode(mask, mask, kernel, ANCHOR, PIPE.ERODE_ITER);
+  cv.dilate(mask, mask, kernel, ANCHOR, PIPE.DILATE_ITER);
+
+  const motionAreaPx = cv.countNonZero(mask);           // before findContours (4.x leaves the source intact anyway)
+  cv.findContours(mask, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
+  const minArea = minAreaFromPct(st.minSizePct, pW, pH);
+  const boxes = [];
+  for (let i = 0, n = contours.size(); i < n; i++) {
+    const c = contours.get(i);                          // a NEW handle each time → delete
+    try {
+      if (cv.contourArea(c) >= minArea) {
+        const r = cv.boundingRect(c);
+        boxes.push({ x: r.x, y: r.y, width: r.width, height: r.height });
+      }
+    } finally { c.delete(); }
+  }
+  const motionPct = Math.round((motionAreaPx / (pW * pH)) * 10000) / 100;
+
+  let state;
+  if (warmupLeft > 0) {
+    warmupLeft--;
+    motionStreak = 0;                                   // warm-up frames never count toward the debounce
+    state = 'warming-up';
+  } else {
+    const motionFrame = boxes.length > 0 && motionPct >= PIPE.TRIGGER_PCT;
+    motionStreak = motionFrame ? motionStreak + 1 : 0;
+    state = motionStreak >= PIPE.DEBOUNCE_FRAMES ? 'motion' : 'watching';
+  }
+  return { boxes, motionPct, motionAreaPx, state };
 }
 
-function updatePipelineSettings(cv, prev, next) {      // STUB
+function updatePipelineSettings(cv, prev, next) {
   pipeSettings = { ...next };
-  return { relearn: false };
+  // Running average: threshold and min area are read live every frame → no relearn.
+  // MOG2 has no setters: a sensitivity change means delete + new instance. A mode change swaps the model.
+  const relearn = prev.mode !== next.mode || (next.mode === 'mog2' && prev.sensitivity !== next.sensitivity);
+  return { relearn };
 }
 
-function resetPipeline(cv) {                            // STUB
+function resetPipeline(cv) {
+  if (mog && !mog.isDeleted()) mog.delete();
+  mog = null;
+  if (pipeSettings && pipeSettings.mode === 'mog2') {
+    mog = new cv.BackgroundSubtractorMOG2(PIPE.MOG2_HISTORY, varThresholdFromSensitivity(pipeSettings.sensitivity), true);
+  }
+  bgEmpty = true;
+  motionStreak = 0;
+  warmupLeft = mog ? PIPE.WARMUP_MOG2 : PIPE.WARMUP_RA;
 }
 
-function disposePipeline() {                            // STUB: nothing to free
-  pipeSettings = null;
+function disposePipeline() {
+  for (const m of [gray, gray32, bg32, bg8, diff, mask, kernel, contours, hierarchy, mog]) {
+    try { if (m && !m.isDeleted()) m.delete(); } catch (_) { /* keep freeing the rest */ }
+  }
+  gray = gray32 = bg32 = bg8 = diff = mask = kernel = contours = hierarchy = mog = null;
+  pipeSettings = null; pW = 0; pH = 0;
+  bgEmpty = true; warmupLeft = 0; motionStreak = 0;
 }
 // === END PIPELINE ===
