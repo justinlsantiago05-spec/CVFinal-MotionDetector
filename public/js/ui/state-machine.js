@@ -9,8 +9,8 @@ export const TRANSITIONS = {
   CameraBusy:       { RETRY: 'RequestingCamera' },
   NoCamera:         { RETRY: 'RequestingCamera' },
   WarmingUp:        { WARM: 'Watching', STOP: 'Stopped', HIDDEN: 'Paused' },
-  Watching:         { MOTION: 'Motion', STOP: 'Stopped', HIDDEN: 'Paused' },
-  Motion:           { CALM: 'Watching', STOP: 'Stopped', HIDDEN: 'Paused' },
+  Watching:         { MOTION: 'Motion', RELEARN: 'WarmingUp', STOP: 'Stopped', HIDDEN: 'Paused' },
+  Motion:           { CALM: 'Watching', RELEARN: 'WarmingUp', STOP: 'Stopped', HIDDEN: 'Paused' },
   Paused:           { VISIBLE: 'WarmingUp', STOP: 'Stopped' },
   Stopped:          { START: 'RequestingCamera' },
 };
@@ -31,18 +31,14 @@ export function createStateMachine(initial = 'LoadingOpenCV', onChange = () => {
   };
 }
 
-// Placeholder copy + pill data-state (Wren's final copy replaces this in Phase 4).
-export const STATE_VIEW = {
-  LoadingOpenCV:    { pill: 'loading',  text: 'Loading the detector…' },
-  OpenCVFailed:     { pill: 'error',    text: 'Detector failed to load' },
-  Ready:            { pill: 'ready',    text: 'Ready' },
-  RequestingCamera: { pill: 'loading',  text: 'Waiting for camera permission…' },
-  CameraDenied:     { pill: 'error',    text: 'Camera access was denied' },
-  CameraBusy:       { pill: 'error',    text: 'Camera is in use by another app' },
-  NoCamera:         { pill: 'error',    text: 'No camera found' },
-  WarmingUp:        { pill: 'warming',  text: 'Learning the scene…' },
-  Watching:         { pill: 'watching', text: 'Watching' },
-  Motion:           { pill: 'motion',   text: 'Motion' },
-  Paused:           { pill: 'paused',   text: 'Paused while the tab is hidden' },
-  Stopped:          { pill: 'stopped',  text: 'Stopped' },
+/** Pill data-state per machine state (Sable's vocabulary). Text comes from copy.js. */
+export const PILL = {
+  LoadingOpenCV: 'loading', OpenCVFailed: 'error', Ready: 'ready', RequestingCamera: 'loading',
+  CameraDenied: 'error', CameraBusy: 'error', NoCamera: 'error', WarmingUp: 'warming', Watching: 'watching',
+  Motion: 'motion', Paused: 'paused', Stopped: 'stopped',
 };
+export const CAMERA_ERRORS = ['CameraDenied', 'CameraBusy', 'NoCamera'];
+export const RUNNING = ['WarmingUp', 'Watching', 'Motion', 'Paused'];
+
+/** Which copy-deck key a state renders: a RELEARN into WarmingUp shows "Learning the scene again". */
+export const copyKey = (state, event) => (state === 'WarmingUp' && event === 'RELEARN' ? 'Relearning' : state);

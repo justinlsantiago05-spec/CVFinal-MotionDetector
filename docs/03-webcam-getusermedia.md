@@ -67,12 +67,18 @@ The promise may also **never settle**: the user can ignore the prompt. Show a "W
 ## 5. Drawing results and taking snapshots (main thread)
 
 - Put a transparent `<canvas id="overlay">` absolutely positioned over the `<video>`, sized to `videoWidth × videoHeight`. For each result: `clearRect`, then `strokeRect` for each box scaled by `sx = videoWidth / 320`, `sy = videoHeight / 240`.
-- **Snapshot for an event**: draw the *current full-resolution* video frame plus the boxes to a snapshot canvas (e.g. downscale to 640 px wide), then:
-  ```js
-  const blob = await new Promise(r => snapCanvas.toBlob(r, 'image/jpeg', 0.7));   // ~30–80 KB at 640×480
-  ```
-  Do this **before** opening the IndexedDB transaction (doc 04). OpenCV.js can't encode JPEG (`imencode` isn't in the build).
-- Optional: also store a ~160 px thumbnail Blob for a fast-loading event grid.
+- **Snapshots for an event (implemented in `public/js/camera.js`).** Three JPEGs, all taken from **one** frame (drawn synchronously to a canvas, so they match):
+
+  | Blob | Function | Content | Size |
+  |---|---|---|---|
+  | `original` | `captureSnapshot(video, boxes, srcW, srcH, {width:640, quality:0.7})` | the **original** frame, **no boxes** (evidence; unmirrored) | 640 px wide, ~10-60 KB |
+  | `result` | `captureResult(...)` | the same frame **with the boxes** stroked (scaled from the 320x240 processing size) | 640 px wide |
+  | `thumb` | `captureThumbnail(video, {width:160})` | original, no boxes, for the event grid | 160 px wide, ~2 KB |
+
+  `makeEventBlobs(video, boxes, srcW, srcH)` resolves `{original, result, thumb}` from a single frame. Pass it to `db.saveMotionEvent` as `makeBlobs`; `db.js` awaits it **before** opening its transaction (doc 04), so nothing async happens inside the transaction. Verified in Chromium: all three are `image/jpeg`, 640x480 / 640x480 / 160x120, each well under the 100 KB limit, and only `result` has box-colored pixels at the scaled position. OpenCV.js can't encode JPEG (`imencode` isn't in the build).
+- **Overlay.** `drawBoxes(overlay, boxes, srcW, srcH)` sizes the canvas to the video size, clears it, and strokes scaled boxes. Color and width come from the CSS variables `--box-stroke` / `--box-width` (fallback `#ff3b30` / 3). If the video is mirrored by CSS (for example `.mirrored { transform: scaleX(-1) }`), the overlay copies the video's computed transform so boxes stay on the person. The default UI has no mirroring (docs/ui-spec.md). Snapshots are never mirrored.
+- **Tab hidden: tracks stay running.** Decision: when `document.hidden`, the detector stops pumping frames (timers and `requestVideoFrameCallback` are throttled or stop in background tabs), but the camera tracks are **not** released, so coming back is instant and the permission is not asked again. Tracks are released only on Stop (`stopCamera`) and on `pagehide`. The browser's camera indicator stays on while paused; the UI copy should say so.
+- **Detector pump rules** (`createDetector`): one frame in flight (frames that arrive while busy are dropped, never queued); 5 s without a reply terminates and recreates the worker (`onRestart(count)`); no `ready` within 45 s, a fatal `stage:'load'` error, or a script that fails to load recreates the worker with `?opencv=cdn` once, and a second failure surfaces a fatal `onError`. Every `ImageBitmap` is transferred to the worker or closed.
 
 ## 6. UX states to implement
 `Loading OpenCV…` → `Ready – click Start camera` → `Waiting for permission…` → `Warming up (learning background)…` → `Watching` / `MOTION!` → `Stopped`. Also show error banners from §2, plus a small "processing ms / fps" readout. That readout makes a stuck worker obvious.

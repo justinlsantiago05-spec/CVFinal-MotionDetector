@@ -85,24 +85,49 @@ export function openDB({ onBlocked, onVersionChange, onClose, timeoutMs = OPEN_T
 }
 
 // ---------- settings ----------
-/** @returns {Promise<{sensitivity:number,minSizePct:number,mode:string,cooldownMs:number}>} */
+const SETTING_VALIDATORS = {
+  sensitivity: (v) => { const n = Number(v); return Number.isFinite(n) && n >= 1 && n <= 100 ? n : undefined; },
+  minSizePct: (v) => { const n = Number(v); return Number.isFinite(n) && n >= 0.1 && n <= 10 ? n : undefined; },
+  mode: (v) => (v === 'running-average' || v === 'mog2' ? v : undefined),
+  cooldownMs: (v) => { const n = Number(v); return v !== null && v !== '' && Number.isFinite(n) && n >= 0 ? Math.round(n) : undefined; },
+};
+/** Coerce a settings value; returns undefined when the key is unknown or the value is invalid. */
+function cleanSetting(key, value) {
+  return Object.hasOwn(DEFAULT_SETTINGS, key) ? SETTING_VALIDATORS[key](value) : undefined;
+}
+
+/**
+ * Defaults merged with stored values (invalid stored values are ignored).
+ * @returns {Promise<{sensitivity:number,minSizePct:number,mode:string,cooldownMs:number}>}
+ */
 export async function getSettings(db) {
   const rows = await reqP(db.transaction('settings', 'readonly').objectStore('settings').getAll());
   const out = { ...DEFAULT_SETTINGS };
-  for (const { key, value } of rows) if (key in DEFAULT_SETTINGS) out[key] = value;
+  for (const { key, value } of rows) {
+    const v = cleanSetting(key, value);
+    if (v !== undefined) out[key] = v;
+  }
   return out;
 }
 
-/** Merge `partial` into stored settings (only known keys). Resolves with the merged settings. */
+/**
+ * Merge `partial` into stored settings. Silent no-ops: unknown keys, undefined values and
+ * invalid values (out of range, wrong type) are dropped, not thrown. Numeric strings are coerced.
+ * Resolves with the merged settings.
+ */
 export async function saveSettings(db, partial = {}) {
   const tx = db.transaction('settings', 'readwrite');
   const store = tx.objectStore('settings');
-  for (const [key, value] of Object.entries(partial)) {
-    if (key in DEFAULT_SETTINGS && value !== undefined) store.put({ key, value });
+  const accepted = {};
+  for (const [key, value] of Object.entries(partial ?? {})) {
+    const v = cleanSetting(key, value);
+    if (v === undefined) continue;
+    accepted[key] = v;
+    store.put({ key, value: v });
   }
   await txDone(tx);
   const st = stateByDb.get(db);
-  if (st && 'cooldownMs' in partial && Number.isFinite(partial.cooldownMs)) st.cooldownMs = partial.cooldownMs;
+  if (st && 'cooldownMs' in accepted) st.cooldownMs = accepted.cooldownMs;
   return getSettings(db);
 }
 
@@ -144,30 +169,50 @@ function pruneInTx(events, keep) {
   };
 }
 
-/** One readwrite tx: add + persist lastEventAt + prune. Resolves with the new id on oncomplete. */
-async function writeEvent(db, record, now, keep) {
-  const tx = db.transaction(['events', 'settings'], 'readwrite');
-  const done = txDone(tx);
-  let addReq;
-  try {
+/**
+ * One readwrite tx. The cross-tab cooldown is enforced HERE, inside the tx: read the persisted
+ * lastEventAt/cooldownMs first, then (in the callback, no awaits) add + put + prune, or skip.
+ * Resolves {id} when written, {skippedAt} when another tab saved within the cooldown. Only
+ * resolves after tx.oncomplete.
+ */
+function writeEvent(db, record, now, keep, fallbackCooldownMs) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['events', 'settings'], 'readwrite');
     const events = tx.objectStore('events');
-    addReq = events.add(record);
-    tx.objectStore('settings').put({ key: 'lastEventAt', value: now });
-    pruneInTx(events, keep);
-  } catch (e) {                       // e.g. DataCloneError: roll back, never leave a partial write
-    try { tx.abort(); } catch { /* already finished */ }
-    done.catch(() => {});
-    throw e;
-  }
-  await done;
-  return addReq.result;
+    const settings = tx.objectStore('settings');
+    let last, cd, pending = 2, outcome, failure;
+    const decide = () => {
+      if (--pending) return;
+      try {
+        const lastAt = Number(last?.value) || 0;
+        const cooldownMs = Number.isFinite(cd?.value) ? cd.value : fallbackCooldownMs;
+        if (now - lastAt < cooldownMs) { outcome = { skippedAt: lastAt, cooldownMs }; return; }
+        const addReq = events.add(record);
+        addReq.onsuccess = () => { outcome = { id: addReq.result }; };
+        settings.put({ key: 'lastEventAt', value: now });
+        pruneInTx(events, keep);
+      } catch (e) {                 // e.g. DataCloneError: roll back everything, surface the error
+        failure = e;
+        try { tx.abort(); } catch { /* already finished */ }
+      }
+    };
+    const g1 = settings.get('lastEventAt'); g1.onsuccess = () => { last = g1.result; decide(); };
+    const g2 = settings.get('cooldownMs'); g2.onsuccess = () => { cd = g2.result; decide(); };
+    tx.oncomplete = () => resolve(outcome);
+    tx.onerror = (e) => { failure ??= e.target?.error ?? tx.error; };
+    tx.onabort = () => reject(failure ?? tx.error ?? new Error('Transaction aborted'));
+  });
 }
 
 /**
- * Save a motion event. Returns the new id, or null when inside the cooldown.
+ * Save a motion event. Returns the new id, or null when inside the cooldown (this tab's or,
+ * checked again inside the write tx, another tab's).
+ * Stored fields are an allowlist: timestamp, name, motionPercent, motionAreaPx, boxCount, boxes,
+ * frameSize, settings, original, result, thumb. Anything else on `event` is ignored.
  * @param {IDBDatabase} db
- * @param {object} event  {motionPercent, motionAreaPx, boxCount, boxes, frameSize, settings, name?, timestamp?}
- * @param {() => Promise<{original:Blob,result:Blob,thumb:Blob}>} makeBlobs  awaited BEFORE the tx
+ * @param {object} event
+ * @param {() => Promise<{original?:Blob,result:Blob,thumb:Blob}>} makeBlobs  awaited BEFORE the tx.
+ *   Must give Blobs for `result` and `thumb`, otherwise TypeError (cooldown restored).
  * @param {{onQuotaPruned?:(info:{keep:number})=>void}} [opts]  called if quota forced a prune to 20
  * @returns {Promise<number|null>}
  */
@@ -175,21 +220,26 @@ export async function saveMotionEvent(db, event, makeBlobs, { onQuotaPruned } = 
   const st = cooldownState(db);
   await st.ready;                                   // one-time load of persisted lastEventAt/cooldownMs
   const now = Date.now();
-  if (now - st.lastEventAt < st.cooldownMs) return null;   // 1. cooldown FIRST
+  if (now - st.lastEventAt < st.cooldownMs) return null;   // 1. cooldown FIRST (fast path)
   const previous = st.lastEventAt;
   st.lastEventAt = now;                             // 2. set immediately: no double-save race
   try {
-    const blobs = await makeBlobs();                // 3. async non-IDB work BEFORE the tx
-    const b = blobs instanceof Blob ? { result: blobs } : (blobs ?? {});
+    const b = (await makeBlobs()) ?? {};            // 3. async non-IDB work BEFORE the tx
+    if (!(b.result instanceof Blob) || !(b.thumb instanceof Blob)) {
+      throw new TypeError('makeBlobs must resolve {original, result, thumb} with Blob result and thumb');
+    }
     const ts = event?.timestamp ?? now;
+    const name = typeof event?.name === 'string' && event.name.trim()
+      ? event.name.trim().slice(0, MAX_NAME_LENGTH) : defaultEventName(ts);
     const record = {
-      ...event,
-      timestamp: ts,
-      name: typeof event?.name === 'string' && event.name.trim() ? event.name.trim().slice(0, MAX_NAME_LENGTH) : defaultEventName(ts),
-      original: b.original, result: b.result, thumb: b.thumb,
+      timestamp: ts, name,
+      motionPercent: event?.motionPercent, motionAreaPx: event?.motionAreaPx, boxCount: event?.boxCount,
+      boxes: event?.boxes, frameSize: event?.frameSize, settings: event?.settings,
+      original: b.original instanceof Blob ? b.original : undefined, result: b.result, thumb: b.thumb,
     };
+    let out;
     try {
-      return await writeEvent(db, record, now, MAX_EVENTS);          // 4. one tx, resolve on complete
+      out = await writeEvent(db, record, now, MAX_EVENTS, st.cooldownMs);     // 4. one tx
     } catch (e) {
       if (!isQuota(e)) throw e;
       // Quota: prune to 20 (own tx), tell the UI, retry once.
@@ -198,30 +248,44 @@ export async function saveMotionEvent(db, event, makeBlobs, { onQuotaPruned } = 
       await txDone(ptx);
       try { onQuotaPruned?.({ keep: QUOTA_PRUNE_TO }); } catch { /* ignore */ }
       try {
-        return await writeEvent(db, record, now, MAX_EVENTS);
+        out = await writeEvent(db, record, now, MAX_EVENTS, st.cooldownMs);
       } catch (e2) {
         if (isQuota(e2)) throw new StorageFullError('Storage is full even after removing older events', e2);
         throw e2;
       }
     }
+    if (out.skippedAt !== undefined) {              // another tab saved inside the cooldown
+      st.lastEventAt = out.skippedAt;
+      st.cooldownMs = out.cooldownMs;
+      return null;
+    }
+    return out.id;
   } catch (e) {
     st.lastEventAt = previous;                      // failed save must not spend the cooldown
     throw e;
   }
 }
 
-/** Newest first. `limit` null/undefined = all. */
+/**
+ * Newest first. `limit`: non-negative integer, or omit (undefined) for all events.
+ * Default (no options) is MAX_EVENTS. Invalid limits throw RangeError; limit 0 gives [].
+ */
 export function listEvents(db, { limit = MAX_EVENTS } = {}) {
   return new Promise((resolve, reject) => {
+    if (limit === null) limit = undefined;
+    if (limit !== undefined && !(Number.isInteger(limit) && limit >= 0)) {
+      return reject(new RangeError('limit must be a non-negative integer or undefined'));
+    }
+    if (limit === 0) return resolve([]);
     const out = [];
     const tx = db.transaction('events', 'readonly');
     // Primary key descending = newest insertion first (robust to clock changes).
     const r = tx.objectStore('events').openCursor(null, 'prev');
     r.onsuccess = () => {
       const cur = r.result;
-      if (!cur || (limit != null && out.length >= limit)) return;
+      if (!cur) return;
       out.push(cur.value);
-      if (limit != null && out.length >= limit) return;
+      if (limit !== undefined && out.length >= limit) return;
       cur.continue();
     };
     tx.oncomplete = () => resolve(out);
@@ -235,9 +299,20 @@ export function getEvent(db, id) {
   return reqP(db.transaction('events', 'readonly').objectStore('events').get(id));
 }
 
+/** Delete one event. Silent no-op if the id doesn't exist. */
 export async function deleteEvent(db, id) {
   const tx = db.transaction('events', 'readwrite');
   tx.objectStore('events').delete(id);
+  await txDone(tx);
+}
+
+/** Delete many events in ONE readwrite transaction (e.g. flushing deferred Undo deletes). Missing ids are ignored. */
+export async function deleteEvents(db, ids) {
+  const list = [...(ids ?? [])];
+  if (!list.length) return;
+  const tx = db.transaction('events', 'readwrite');
+  const store = tx.objectStore('events');
+  for (const id of list) store.delete(id);
   await txDone(tx);
 }
 
@@ -279,7 +354,8 @@ export async function startSession(db) {
   return addReq.result;
 }
 
-/** @param {{eventCount?:number, avgFps?:number}} [stats] */
+/** Merge stats and set endedAt. Silent no-op if the session id doesn't exist.
+ * @param {{eventCount?:number, avgFps?:number}} [stats] */
 export async function endSession(db, id, stats = {}) {
   const tx = db.transaction('history', 'readwrite');
   const store = tx.objectStore('history');
@@ -303,17 +379,22 @@ export async function estimateStorage() {
 
 /**
  * Close our connection, then delete the database.
- * Resolves 'deleted', or 'blocked' if another tab still holds a connection (the delete stays
- * queued and completes when that tab closes). Caller reloads the page after 'deleted'.
+ * Resolves 'deleted', or 'blocked' if another tab still holds a connection. 'blocked' means NOT YET
+ * DELETED: the delete stays queued and completes when that tab closes. In that case `onComplete`
+ * is called once with 'deleted' or 'error' when the queued delete finishes. The caller reloads
+ * only after 'deleted' (or onComplete('deleted')).
+ * @param {IDBDatabase} db
+ * @param {{onComplete?:(r:'deleted'|'error')=>void}} [opts]
  * @returns {Promise<'deleted'|'blocked'>}
  */
-export function resetAllData(db) {
+export function resetAllData(db, { onComplete } = {}) {
   try { db?.close(); } catch { /* already closed */ }
   if (db) stateByDb.delete(db);
   return new Promise((resolve, reject) => {
+    let blocked = false;
     const r = indexedDB.deleteDatabase(DB_NAME);
-    r.onsuccess = () => resolve('deleted');
-    r.onerror = () => reject(r.error);
-    r.onblocked = () => resolve('blocked');
+    r.onsuccess = () => { if (blocked) { try { onComplete?.('deleted'); } catch { /* ignore */ } } else resolve('deleted'); };
+    r.onerror = () => { if (blocked) { try { onComplete?.('error'); } catch { /* ignore */ } } else reject(r.error); };
+    r.onblocked = () => { blocked = true; resolve('blocked'); };
   });
 }

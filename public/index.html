@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
+  <!-- Visible text below is filled from /js/ui/copy.js (the copy deck) by main.js; the strings here are the no-JS fallback. -->
+  <a class="skip-link" href="#camera">Skip to the camera</a>
   <header>
     <nav class="site-nav" aria-label="Main">
       <a href="/" aria-current="page">Detector</a>
@@ -16,101 +18,165 @@
       <a href="/resources.html">Resources</a>
     </nav>
   </header>
+
   <main class="app">
     <h1 class="visually-hidden">Motion Detector</h1>
-    <section class="stage" aria-label="Camera">
-      <video id="video" muted playsinline></video>
-      <canvas id="overlay" aria-hidden="true"></canvas>
-      <div class="status-pill" data-state="loading"><span id="status-text">Loading the detector…</span></div>
-      <div class="banner-region" id="banners">
-        <div class="banner" data-kind="info" hidden role="group"><p class="banner-text"></p><button type="button" class="btn btn-secondary banner-action" hidden></button></div>
-      </div>
+
+    <section class="stage" id="camera" tabindex="-1" aria-label="Camera">
+      <video id="video" muted playsinline aria-label="Live camera view"></video>
+      <canvas id="overlay" width="320" height="240" aria-hidden="true"></canvas>
+      <div class="status-pill" data-state="loading"><span id="status-text" data-copy="states.LoadingOpenCV.title"></span></div>
+      <!-- Banners are built by ui/banners.js: .banner[data-kind=error|info] > .banner-text(.banner-title) + .banner-action. Never role="alert". -->
+      <div class="banner-region" id="banners"></div>
     </section>
 
     <section class="control-bar glass" aria-label="Controls">
-      <button type="button" id="start-stop" class="btn btn-primary" disabled>Start camera</button>
+      <button type="button" id="start-stop" class="btn btn-primary" disabled data-copy="controls.start.label"></button>
 
-      <div class="slider">
-        <label for="sensitivity">Sensitivity</label>
-        <input id="sensitivity" type="range" min="1" max="100" step="1" value="50" aria-describedby="sensitivity-hint">
-        <output id="sensitivity-out" for="sensitivity">50</output>
-        <small id="sensitivity-hint">Higher catches subtle movement but may react to lighting changes.</small>
-      </div>
+      <button type="button" id="library-btn" class="btn btn-secondary" data-open-dialog="library" aria-haspopup="dialog" aria-label="Event library, 0 events">
+        <span data-copy="controls.library.label"></span>
+        <span class="badge" id="library-badge" aria-hidden="true">0</span>
+        <span class="cooldown-ring" id="cooldown-ring" aria-hidden="true" data-state="idle"></span>
+      </button>
 
-      <div class="slider">
-        <label for="minSize">Minimum size</label>
-        <input id="minSize" type="range" min="0.1" max="10" step="0.1" value="1" aria-describedby="minSize-hint">
-        <output id="minSize-out" for="minSize">1.0 % of frame</output>
-        <small id="minSize-hint">Ignore movement smaller than this part of the picture.</small>
-      </div>
+      <button type="button" id="health-btn" class="btn btn-secondary" data-open-dialog="health" aria-haspopup="dialog" aria-label="Detector status" title="Detector status"><span aria-hidden="true">i</span></button>
 
       <fieldset class="segmented">
-        <legend>Detection mode</legend>
-        <input type="radio" name="mode" id="mode-standard" value="running-average" checked>
-        <label for="mode-standard">Standard</label>
-        <input type="radio" name="mode" id="mode-adaptive" value="mog2">
-        <label for="mode-adaptive">Adaptive</label>
+        <legend data-copy="mode.label"></legend>
+        <input type="radio" name="mode" id="mode-standard" value="running-average" checked aria-describedby="mode-standard-help">
+        <label for="mode-standard" data-copy="mode.standard.label"></label>
+        <input type="radio" name="mode" id="mode-adaptive" value="mog2" aria-describedby="mode-adaptive-help">
+        <label for="mode-adaptive" data-copy="mode.adaptive.label"></label>
+        <span class="visually-hidden" id="mode-standard-help" data-copy="mode.standard.help"></span>
+        <span class="visually-hidden" id="mode-adaptive-help" data-copy="mode.adaptive.help"></span>
       </fieldset>
 
-      <button type="button" id="library-btn" class="btn btn-secondary" data-open-sheet="library" aria-haspopup="dialog">
-        Library <span class="badge" id="library-badge" aria-label="0 events">0</span>
-        <span class="cooldown-ring" id="cooldown-ring" role="img" aria-label="Ready to save" data-state="idle"></span>
-      </button>
-      <button type="button" id="health-btn" class="btn btn-secondary" data-open-sheet="health" aria-haspopup="dialog" aria-label="Detector health">i</button>
+      <div class="slider">
+        <label for="sensitivity" data-copy="sliders.sensitivity.label"></label>
+        <input id="sensitivity" type="range" min="1" max="100" step="1" value="50" aria-describedby="sensitivity-hint">
+        <output id="sensitivity-out" for="sensitivity">50</output>
+        <span class="slider-ends" aria-hidden="true"><span data-copy="sliders.sensitivity.min"></span> <span data-copy="sliders.sensitivity.max"></span></span>
+        <small id="sensitivity-hint" data-copy="sliders.sensitivity.help"></small>
+      </div>
+
+      <div class="slider">
+        <label for="minSize" data-copy="sliders.minSize.label"></label>
+        <input id="minSize" type="range" min="0.1" max="10" step="0.1" value="1" aria-describedby="minSize-hint">
+        <output id="minSize-out" for="minSize">1.0 % of frame</output>
+        <span class="slider-ends" aria-hidden="true"><span data-copy="sliders.minSize.min"></span> <span data-copy="sliders.minSize.max"></span></span>
+        <small id="minSize-hint" data-copy="sliders.minSize.help"></small>
+      </div>
     </section>
 
-    <div class="toast-region" id="toasts" aria-live="off"></div>
+    <p class="visually-hidden" id="relearn-hint" hidden></p>
+    <div class="toast-region" id="toasts"></div>
   </main>
 
-  <div id="sheet-backdrop" class="sheet-backdrop" hidden></div>
-
-  <section class="sheet glass" id="library" role="dialog" aria-modal="true" aria-labelledby="library-title" hidden>
+  <!-- Dialogs: native <dialog> + showModal(). Each has its own polite live region so announcements are heard while it is open. -->
+  <dialog class="sheet glass" id="library" aria-labelledby="library-title">
     <header class="sheet-header">
-      <h2 id="library-title">Library</h2>
-      <button type="button" class="btn btn-secondary" data-close-sheet>Done</button>
+      <h2 id="library-title" data-copy="controls.library.label"></h2>
+      <button type="button" class="btn btn-secondary" data-close-dialog data-copy="controls.close.label"></button>
     </header>
-    <p class="sheet-note">Keeps the latest 50 events on this device.</p>
-    <p class="empty-state" id="library-empty">No events yet. They appear here when motion is detected.</p>
+    <p class="sheet-note" id="library-count">0 of 50 events</p>
+    <p class="sheet-note" data-copy="library.limit.message"></p>
+    <p class="sheet-note" id="cooldown-text" hidden></p>
+    <div class="empty-state" id="library-empty">
+      <p><strong data-copy="library.empty.title"></strong></p>
+      <p data-copy="library.empty.message"></p>
+      <button type="button" class="btn btn-primary" id="library-empty-start" data-copy="controls.start.label"></button>
+    </div>
     <ul class="event-grid" id="event-grid"></ul>
-  </section>
+    <div class="visually-hidden dialog-status" role="status" aria-live="polite" aria-atomic="true"></div>
+  </dialog>
 
-  <section class="sheet glass" id="event-detail" role="dialog" aria-modal="true" aria-labelledby="detail-title" hidden>
+  <dialog class="sheet glass" id="event-detail" aria-labelledby="detail-title">
     <header class="sheet-header">
       <h2 id="detail-title">Event</h2>
-      <button type="button" class="btn btn-secondary" data-close-sheet>Done</button>
+      <button type="button" class="btn btn-secondary" data-close-dialog data-copy="controls.close.label"></button>
     </header>
-    <figure><img id="detail-original" alt="Original snapshot"><figcaption>Original</figcaption></figure>
-    <figure><img id="detail-result" alt="Snapshot with motion boxes"><figcaption>Detected motion</figcaption></figure>
-    <label for="detail-name">Name</label>
-    <input id="detail-name" type="text" autocomplete="off">
-    <div class="sheet-actions">
-      <button type="button" id="detail-download" class="btn btn-secondary">Download</button>
-      <button type="button" id="detail-delete" class="btn btn-destructive">Delete</button>
+    <div id="name-view">
+      <p id="detail-name"></p>
+      <button type="button" class="btn btn-secondary" id="rename-btn" data-copy="event.rename.label"></button>
     </div>
-  </section>
+    <form id="rename-form" hidden novalidate>
+      <label for="rename-input" data-copy="event.rename.fieldLabel"></label>
+      <input id="rename-input" type="text" maxlength="60" autocomplete="off" aria-describedby="rename-hint rename-error">
+      <p class="sheet-note" id="rename-hint" data-copy="event.rename.hint"></p>
+      <p class="sheet-note" id="rename-error" hidden></p>
+      <div class="sheet-actions">
+        <button type="button" class="btn btn-secondary" id="rename-cancel" data-copy="event.rename.cancel"></button>
+        <button type="submit" class="btn btn-primary" data-copy="event.rename.save"></button>
+      </div>
+    </form>
+    <fieldset class="segmented">
+      <legend data-copy="event.view.label"></legend>
+      <input type="radio" name="view" id="view-result" value="result" checked>
+      <label for="view-result" data-copy="event.view.result"></label>
+      <input type="radio" name="view" id="view-original" value="original">
+      <label for="view-original" data-copy="event.view.original"></label>
+    </fieldset>
+    <figure>
+      <img id="detail-image" alt="">
+      <figcaption id="detail-caption"></figcaption>
+    </figure>
+    <p class="sheet-note" id="detail-meta"></p>
+    <div class="sheet-actions">
+      <button type="button" id="detail-download-result" class="btn btn-secondary" data-copy="event.download.result"></button>
+      <button type="button" id="detail-download-original" class="btn btn-secondary" data-copy="event.download.original"></button>
+      <button type="button" id="detail-delete" class="btn btn-destructive" data-copy="event.delete.label"></button>
+    </div>
+    <div class="visually-hidden dialog-status" role="status" aria-live="polite" aria-atomic="true"></div>
+  </dialog>
 
-  <section class="sheet glass" id="health" role="dialog" aria-modal="true" aria-labelledby="health-title" hidden>
+  <dialog class="sheet glass" id="health" aria-labelledby="health-title">
     <header class="sheet-header">
-      <h2 id="health-title">Detector health</h2>
-      <button type="button" class="btn btn-secondary" data-close-sheet>Done</button>
+      <h2 id="health-title" data-copy="controls.details.label"></h2>
+      <button type="button" class="btn btn-secondary" data-close-dialog data-copy="controls.close.label"></button>
     </header>
     <dl class="stats">
-      <dt>OpenCV</dt><dd id="h-opencv">Not loaded</dd>
-      <dt>Detector speed</dt><dd id="h-fps">–</dd>
-      <dt>Last reply</dt><dd id="h-reply">–</dd>
-      <dt>Restarts</dt><dd id="h-restarts">0</dd>
-      <dt>Camera</dt><dd id="h-camera">–</dd>
-      <dt>Database</dt><dd id="h-db">–</dd>
-      <dt>Events stored</dt><dd id="h-events">0 / 50</dd>
-      <dt>Storage used</dt><dd id="h-storage">–</dd>
+      <dt data-copy="health.rows.0"></dt><dd id="h-opencv">Not loaded</dd>
+      <dt data-copy="health.rows.1"></dt><dd id="h-fps">-</dd>
+      <dt data-copy="health.rows.2"></dt><dd id="h-ms">-</dd>
+      <dt data-copy="health.rows.3"></dt><dd id="h-reply">-</dd>
+      <dt data-copy="health.rows.4"></dt><dd id="h-restarts">0</dd>
+      <dt data-copy="health.rows.5"></dt><dd id="h-camera">-</dd>
+      <dt data-copy="health.rows.6"></dt><dd id="h-db">-</dd>
+      <dt data-copy="health.rows.7"></dt><dd id="h-events">0 of 50</dd>
+      <dt data-copy="health.rows.8"></dt><dd id="h-storage">-</dd>
     </dl>
+    <section aria-labelledby="privacy-title" id="privacy">
+      <h3 id="privacy-title" data-copy="health.privacy.title"></h3>
+      <p id="privacy-message"></p>
+      <p id="privacy-backup"></p>
+    </section>
+    <p class="sheet-note" id="incognito-note" hidden></p>
     <div class="sheet-actions">
-      <button type="button" id="restart-detector" class="btn btn-secondary">Restart detector</button>
-      <button type="button" id="reset-data" class="btn btn-destructive">Reset app data</button>
+      <button type="button" id="restart-detector" class="btn btn-secondary" data-copy="health.actions.0"></button>
     </div>
-  </section>
+    <section aria-labelledby="stuck-title">
+      <h3 id="stuck-title" data-copy="help.stuck.title"></h3>
+      <ol id="stuck-steps"></ol>
+    </section>
+    <hr>
+    <div class="sheet-actions" id="reset-row">
+      <button type="button" id="reset-data" class="btn btn-destructive" data-copy="health.actions.1"></button>
+    </div>
+    <div class="visually-hidden dialog-status" role="status" aria-live="polite" aria-atomic="true"></div>
+  </dialog>
 
-  <div id="status" role="status" aria-live="polite" class="visually-hidden"></div>
+  <!-- The only confirmations: delete one event, reset app data. Cancel is focused first. -->
+  <dialog class="sheet glass" id="alert" role="alertdialog" aria-labelledby="alert-title" aria-describedby="alert-message">
+    <h2 id="alert-title"></h2>
+    <p id="alert-message"></p>
+    <div class="sheet-actions">
+      <button type="button" class="btn btn-secondary" id="alert-cancel"></button>
+      <button type="button" class="btn btn-destructive" id="alert-confirm"></button>
+    </div>
+    <div class="visually-hidden dialog-status" role="status" aria-live="polite" aria-atomic="true"></div>
+  </dialog>
+
+  <div id="status" role="status" aria-live="polite" aria-atomic="true" class="visually-hidden"></div>
   <script type="module" src="/js/main.js"></script>
 </body>
 </html>
