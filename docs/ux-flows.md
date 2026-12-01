@@ -303,7 +303,8 @@ The linter passes on this exact JSON (`node knowledge/ux-designer-apple-hig/exam
     "library": { "label": "Library", "aria": "Event library, {n} events" },
     "details": { "label": "Detector status" },
     "privacy": { "label": "Privacy details" },
-    "close":   { "label": "Close" }
+    "close":   { "label": "Close" },
+    "back":    { "label": "Back" }
   },
   "mode": {
     "label": "Detection mode",
