@@ -49,16 +49,18 @@ Structure: `header > .site-nav` (in flow, `--nav-h` plus top safe area), then `m
 - `.banner-region`: below the pill (top 68 px), width min(560 px, 100% - 24 px). Inside `.stage`.
 - `.control-bar`: bottom center, 12 px from the edges (plus `env(safe-area-inset-bottom)`), width min(960 px, 100% - 24 px), radius 28, padding 12 x 16.
 - `.toast-region`: bottom = bar height (`--bar-h`, default 236 px narrow / 120 px wide) + 16 px. The frontend may set `--bar-h` on `.app` from a ResizeObserver.
-- Phone (below 900 px), 6-column grid: row 1 Start/Stop (cols 1-3), Library (4-5), Health "i" (6, 44 x 44); row 2 Sensitivity and Minimum size side by side (3 + 3); row 3 segmented mode toggle, full width. Height about 215 px.
-- Wide (900 px and up): one row: Start/Stop, Sensitivity, Minimum size, segmented, Library, Health.
-- Slider hints (`<small>`) stay in the DOM for `aria-describedby` but are visually hidden inside the bar.
+- Order (DOM, visual and focus order all match, per Wren): Start/Stop, Library, Status "i", Detection mode, Sensitivity, Minimum size.
+- Phone (below 1100 px), 6-column grid: row 1 Start/Stop (cols 1-3), Library (4-5), "i" (6, 44 x 44); row 2 the segmented mode toggle, full width; row 3 Sensitivity and Minimum size side by side. Height about 220 px. Each slider shows label, then its value, then the track.
+- Wide (1100 px and up): one row in the same order; bar max width 1080 px.
+- Slider hints (`<small>`) are visually hidden in the bar (they stay in the DOM for `aria-describedby`). While a slider has focus (keyboard or touch) the hint shows as an opaque card (`--surface`, not glass) just above the bar. Decision for Wren and Milo: the "Lower/Higher" end labels do not fit in the bar; put them in that hint text or drop them.
+- Toast: `.toast-region` is `position: fixed` with z-index 60, so it stays above sheets. It sits above the bar normally, and moves to the top of the screen while a sheet is open (otherwise the scrim would cover an Undo toast).
 
 ## 4. Components
 | Component | Class / selector | Spec |
 |---|---|---|
 | Glass material | `.glass` (also built into pill, bar, sheet, banner, toast, nav) | `--glass-fill`, `--glass-filter`, 1 px `--glass-stroke`, `--glass-shadow` |
 | Buttons | `.btn` + `.btn-primary` (accent fill) / `.btn-secondary` (transparent, accent text, hairline border) / `.btn-destructive` (filled red, text) | min 44 x 44, padding 0 20, capsule, 17 px semibold, press scale .97, disabled opacity .5. `#health-btn` is a 44 px circle with an italic "i". |
-| Slider | `.slider` = label (13 semibold, text-2), output (13, tabular, text-1, right), input range full width, min-height 44, `accent-color: --accent` | Output shows the live value. |
+| Slider | `.slider` = label (13 semibold, text-2), output (13, tabular, text-1, below the label), input range full width, min-height 44, `accent-color: --accent` | Output shows the live value. |
 | Segmented | `fieldset.segmented`, inputs visually hidden but focusable, `input + label` | Track `--fill-subtle`; selected label gets `--segment-selected` fill + `--text-1`. Focus ring on the label. Legend hidden visually. |
 | Badge | `.badge` | 22 px capsule, accent fill, 13 px semibold. `.is-bumped` plays a 300 ms scale pop (+1). |
 | Cooldown ring | `.cooldown-ring[data-state]` | Absolute ring 4 px outside the Library button, 3 px thick, accent. `data-state="idle"` (or `ready`): invisible. Any other value (for example `cooling`): visible, and JS sets `--cooldown-progress` (1 to 0) on the element to draw the remaining arc. Text equivalent is its `aria-label` ("Next save in 7 s") and the status line; no motion is required to read it. |
@@ -75,7 +77,7 @@ Structure: `header > .site-nav` (in flow, `--nav-h` plus top safe area), then `m
 | Hidden | `[hidden]{display:none !important}` | Nothing may override it. |
 
 ## 5. States (every state has a visual)
-`.status-pill[data-state]` (the shell sets `loading|ready|warming|watching|motion|paused|stopped|error`; `warming-up` is also styled). The pill text is Wren's copy. Glyph is a `::before`.
+`.status-pill[data-state]` (the shell sets `loading|ready|warming|watching|motion|paused|stopped|error`; `warming-up` (worker contract name) and `waiting` (Wren's RequestingCamera) are also styled). The pill text is Wren's copy. Glyph is a `::before`.
 
 | State | Glyph | Pill | Stage | Other |
 |---|---|---|---|---|
@@ -98,12 +100,9 @@ Focus: 3 px `--focus` outline, 2 px offset, on every control. Touch targets: all
 ## 6. Prose pages (`how-it-works.html`, `resources.html`)
 `header > .site-nav`, then `main > article.page`. Opaque page background (`#F2F2F7` / black), text-1 on it >= 16:1 light and 17.5:1 dark; links accent. Safe-area padding left/right. Nothing is glass except the nav.
 
-## 7. Extra classes introduced
-None beyond the contract and the shell's classes (`.sheet-header`, `.sheet-note`, `.sheet-actions`, `.stats`, `.empty-state`, `.banner-region`, `.banner-text`, `.banner-action`, `.toast-region`, `.sheet-backdrop`). Optional hook: `.badge.is-bumped`; `--cooldown-progress` on `.cooldown-ring`; `--bar-h` on `.app`.
+## 7. Extra classes (beyond the contract and the shell)
+Styled and ready for Milo: `.status-detail` (message line under the pill, put it first inside `.banner-region` so it stacks with banners), `.stage-card` (the "Ready when you are" glass card on the stage; hide the bar's Start button while it shows so there is one primary action), `.link-btn` (Privacy details), `.skip-link`, `.banner-title` + `.banner-text` + `.banner-action` + `details` in a banner, `.field-hint` / `.field-error`, `.sheet.is-alert` (small centered confirm for delete and reset; actions stack, Delete on top), `dialog.sheet` with `::backdrop` (works with `showModal()`; `[hidden]` still wins for non-dialog sheets), `.link-list` (Resources links, 44 px tall), `.badge.is-bumped`, `--cooldown-progress`, `--bar-h`.
 
-## 8. Requests for Milo and Wren
-- Milo: set `--cooldown-progress` and a non-`idle` `data-state` on the ring while cooling; add `.is-bumped` to `.badge` on save (remove on `animationend`). The Library button already contains badge and ring; the ring is absolute so it does not change layout.
-- Milo: the health sheet and the detail sheet have no event-card markup in the shell yet; build cards as `li.event-card > button > img + .name + .meta`.
-- Milo: copy the video aspect onto the overlay canvas (320 x 240); do not set `object-fit: cover`.
-- Wren: the slider hints are not visible in the bar (space). If they should be, say so and I will move them into a popover or a sheet.
-- Not verified in a browser: these files were written against the example's verified patterns, not rendered yet. Phase 4 review will check it.
+## 8. Verification (Phase 2 render pass)
+Rendered with Playwright (Chromium) at 360 x 740 and 1280 x 800, light and dark, for `/`, `/how-it-works.html`, `/resources.html`, with the library and health sheets open and injected motion/error/toast states. Screenshots in `.scratch/sable/` (git-ignored). Fixed after looking: `header` rule leaked onto `.sheet-header` (light band), slider value overlapping its label, segmented labels 36 px tall. Checked: no horizontal scroll at 320, 360, 390, 1280; every visible control 44 px or larger except the visually hidden radio inputs and static slider labels; weights 400/600 only; backdrop-filter `blur(24px) saturate(1.8)` computed.
+Not verified: Safari and Firefox, a real camera image behind the glass, VoiceOver.
