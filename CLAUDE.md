@@ -117,6 +117,7 @@ Each agent's model (`model:` field), first name and personality are listed in `d
   - `{type:'ready', version, source:'self'|'cdn'}`
   - `{type:'result', boxes:[{x,y,width,height}], motionPct, motionAreaPx, state:'warming-up'|'watching'|'motion', ms, w, h, t}`
   - `{type:'error', message, fatal, stage:'load'|'init'|'frame'}`
+    - Additive (approved): `op` (the failing message type, or `'messageerror'`), `source:'self'|'cdn'` on load errors, and `t` echoed on frame errors (`null` for messageerror). Settings/reset/stop failures use `stage:'init'`; frames after a load failure get `stage:'load'`. Under `?debug=1` only: `debug-stats`, `debug-hang`, `debug-throw`, `debug-abort` (main ignores unknown types).
 - `settings = {sensitivity: 1–100, minSizePct: 0.1–10, mode: 'running-average'|'mog2'}`. Default `mode` is `'running-average'`; MOG2 is optional.
 - `state:'warming-up'` is reported during MOG2 warm-up after start **and after every sensitivity change** (MOG2 is recreated). **No alerts and no event saves while `state === 'warming-up'`.**
 - Rules:

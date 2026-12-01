@@ -6,7 +6,7 @@
  *
  * Create it with   new Worker('/js/cv-worker.js')              → loads A (self-hosted), falls back to B (CDN)
  *                  new Worker('/js/cv-worker.js?opencv=cdn')   → forces B (used by the main thread after a 45 s load timeout)
- *   Dev only:      add `debug=1` to enable {type:'debug-stats'|'debug-hang'|'debug-throw'}.
+ *   Dev only:      add `debug=1` to enable {type:'debug-stats'|'debug-hang'|'debug-throw'|'debug-abort'}.
  *
  * Protocol (CLAUDE.md "Contracts", frozen):
  *   main → worker  {type:'init', w, h, settings} · {type:'frame', bmp, t} (bmp transferred) · {type:'settings', settings}
@@ -19,6 +19,15 @@
  *   errors carry `source`; both are additive fields.
  *   `fatal:true` means "this worker can't recover: terminate it and create a new one" (load failure, or the Wasm
  *   runtime aborted, e.g. out of memory).
+ *
+ * Client obligations:
+ *   - Do NOT send frames until `ready` arrives. A frame sent before `ready` gets a non-fatal
+ *     error{stage:'frame'} ("not ready yet") and is dropped. init/settings/reset/stop sent before `ready` are queued.
+ *   - A failed `init` (error{stage:'init', op:'init'}) disposes everything and leaves the worker UN-inited: every
+ *     later frame gets an error until the client sends a successful `init` again.
+ *   - error{fatal:true, stage:'load'} → recreate with ?opencv=cdn; error{fatal:true} with any other stage →
+ *     terminate + recreate (counts as a restart). See docs/02 §3 "Main-thread side".
+ *   - Frame error replies echo `t` (like results) so the client can match a reply to the frame it is waiting for.
  */
 'use strict';
 
@@ -131,7 +140,12 @@ let inited = false;
 let settings = normalizeSettings({});
 let brokenReason = null;                                // set after a Wasm abort: every later message fails fatally
 let framesProcessed = 0;
-let debugHang = false, debugThrowNext = false;
+let debugHang = false, debugThrowNext = false, debugAbortNext = false;
+// "May the client have a frame outstanding that this worker has not answered?" Frames are answered synchronously,
+// so the only unanswered frame can be one that failed to deserialize (messageerror). True once inited and again
+// after every frame reply; false after a messageerror reply (answer at most one per frame cycle), on stop,
+// on a failed init, and while debug-hang is active. Keeps a stray messageerror reply from clearing `busy` twice.
+let frameInFlight = false;
 
 function clamp(v, lo, hi, dflt) {
   const n = Number(v);
@@ -142,7 +156,7 @@ function clamp(v, lo, hi, dflt) {
 function normalizeSettings(s) {
   const o = s && typeof s === 'object' ? s : {};
   return {
-    sensitivity: clamp(o.sensitivity, 1, 100, DEFAULT_SETTINGS.sensitivity),
+    sensitivity: Math.round(clamp(o.sensitivity, 1, 100, DEFAULT_SETTINGS.sensitivity)), // integer: 50.4 must not rebuild MOG2
     minSizePct: clamp(o.minSizePct, 0.1, 10, DEFAULT_SETTINGS.minSizePct),
     mode: MODES.includes(o.mode) ? o.mode : DEFAULT_SETTINGS.mode,
   };
@@ -154,15 +168,18 @@ function allocateAll(w, h) {
   canvas = new OffscreenCanvas(w, h);
   ctx2d = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx2d) throw new Error('OffscreenCanvas 2D context unavailable');
+  ctx2d.globalCompositeOperation = 'copy';             // replace pixels: a (semi-)transparent frame never blends with the last one
   src = new cvLib.Mat(h, w, cvLib.CV_8UC4);
   allocatePipeline(cvLib, w, h, settings);
   inited = true;
+  frameInFlight = true;                                 // the client starts pumping after init
 }
 
 /** Delete every Wasm allocation (pipeline first, then src). Idempotent; reports the first error after cleaning up. */
 function disposeAll() {
   let firstErr = null;
   inited = false;
+  frameInFlight = false;
   try { disposePipeline(); } catch (e) { firstErr = e; }
   try { if (src && !src.isDeleted()) src.delete(); } catch (e) { firstErr = firstErr || e; }
   src = null; ctx2d = null; canvas = null; W = 0; H = 0;
@@ -193,15 +210,17 @@ function isFatalRuntimeError(err, text) {
     || /\babort|out of memory|cannot enlarge memory/i.test(text);
 }
 
-function postError(err, stage, op) {
+function postError(err, stage, op, t) {
   const message = errorText(err);
   let fatal = false;
   if (brokenReason || isFatalRuntimeError(err, message)) {
     fatal = true;
     brokenReason = brokenReason || message;
   }
+  const msg = { type: 'error', message, fatal, stage, op };
+  if (stage === 'frame') msg.t = typeof t === 'number' ? t : null;
   try {
-    post({ type: 'error', message, fatal, stage, op });
+    post(msg);
   } catch (e) {
     post({ type: 'error', message: String(message), fatal, stage, op: String(op) });
   }
@@ -223,9 +242,13 @@ self.onmessage = (ev) => {
 };
 
 self.onmessageerror = () => {
-  // A message that could not be deserialized. We can't know if it was a frame, but the main thread may be waiting
-  // for a frame reply, so answer as a frame error (one frame in flight → this is the frame it waits for).
-  post({ type: 'error', message: 'messageerror: could not deserialize message', fatal: false, stage: 'frame', op: 'frame' });
+  // A message that could not be deserialized; we can't see its type. Only answer when the client may be waiting for
+  // a frame reply (frameInFlight), and only once per frame cycle, so a failed non-frame message can't produce a
+  // second, stray frame reply. Otherwise stay silent: the client's 5 s watchdog covers the rare remaining case.
+  if (!frameInFlight) return;
+  frameInFlight = false;
+  post({ type: 'error', message: 'messageerror: could not deserialize message', fatal: false, stage: 'frame',
+         op: 'messageerror', t: null });
 };
 
 function handleMessage(msg) {
@@ -315,6 +338,7 @@ function onFrame(msg) {
     src.data.set(img.data);                             // one copy into the Wasm heap (src.data is a fresh view each access)
 
     if (debugThrowNext) { debugThrowNext = false; debugOpenCvThrow(); }
+    if (debugAbortNext) { debugAbortNext = false; debugWasmAbort(); }
 
     const r = processFrame(cvLib, src, settings);
     const out = checkResult(r);
@@ -323,8 +347,10 @@ function onFrame(msg) {
       type: 'result', boxes: out.boxes, motionPct: out.motionPct, motionAreaPx: out.motionAreaPx, state: out.state,
       ms: Math.round((performance.now() - t0) * 100) / 100, w: W, h: H, t: msg.t,
     });
+    frameInFlight = inited;
   } catch (err) {
-    postError(err, 'frame', 'frame');
+    postError(err, 'frame', 'frame', msg.t);
+    frameInFlight = inited && !brokenReason;
   } finally {
     closeBitmap(bmp);
   }
@@ -397,12 +423,23 @@ function debugOpenCvThrow() {
   finally { empty.delete(); out.delete(); }
 }
 
+/**
+ * Force a fatal runtime failure. Prefer the real Emscripten abort (it permanently breaks this OpenCV instance, exactly
+ * like an out-of-memory abort); fall back to throwing a WebAssembly.RuntimeError. Either way the framework reports
+ * error{fatal:true, stage:'frame'} and every later frame is fatal too, until the client recreates the worker.
+ */
+function debugWasmAbort() {
+  if (typeof cvLib.abort === 'function') cvLib.abort('debug-abort: simulated fatal Wasm failure');
+  throw new WebAssembly.RuntimeError('Aborted(debug-abort: simulated fatal Wasm failure)');
+}
+
 function handleDebug(msg) {
   try {
     switch (msg.type) {
       case 'debug-stats': return post(debugStats());
-      case 'debug-hang': debugHang = true; return;     // frames are closed but never answered → watchdog test
+      case 'debug-hang': debugHang = true; frameInFlight = false; return; // frames closed, never answered → watchdog test
       case 'debug-throw': debugThrowNext = true; return;
+      case 'debug-abort': debugAbortNext = true; return; // next frame: fatal Wasm/OpenCV failure → fatal-restart test
       default: return;
     }
   } catch (err) {

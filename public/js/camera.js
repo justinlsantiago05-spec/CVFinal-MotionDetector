@@ -132,7 +132,7 @@ function percentile(sortedAsc, p) {
 }
 
 const FATAL_RESTART_CAP = 3, FATAL_RESTART_WINDOW_MS = 60000;
-const STALL_MS = 1000;
+const STALL_MS = 1000, INIT_HOLD_MS = 300;
 
 /**
  * Create the detector (worker client + frame pump). Nothing runs until start().
@@ -172,7 +172,7 @@ export function createDetector({
   let source = null, version = null;
   let restarts = 0, lastRestartReason = null;
   let restartTimes = [];      // automatic restarts, for the 3-in-60-s storm guard
-  let lastReplyAt = 0, nextDue = 0;
+  let lastReplyAt = 0, nextDue = 0, initErrors = 0;
   let curSettings = settings;
   let loadTimer = 0, watchdogTimer = 0, timerId = 0, rvfcId = 0, stallTimer = 0, scheduled = false;
   let paused = false, wasPaused = false, listening = false;
@@ -185,7 +185,7 @@ export function createDetector({
   // ---- worker lifecycle ----
   function killWorker() {
     clearTimeout(loadTimer); clearTimeout(watchdogTimer);
-    busy = false; inflightT = null; ready = false;
+    busy = false; inflightT = null; ready = false; initErrors = 0;
     if (worker) {
       worker.onmessage = worker.onerror = worker.onmessageerror = null;
       // Note: a `stop` posted right before terminate() is never processed (terminate is immediate).
@@ -285,7 +285,7 @@ export function createDetector({
       case 'result': {
         // Only the reply to the frame in flight counts; a stale/duplicate reply must not free the pump.
         if (!busy || msg.t !== inflightT) break;
-        busy = false; inflightT = null; clearTimeout(watchdogTimer);
+        busy = false; inflightT = null; initErrors = 0; clearTimeout(watchdogTimer);
         const now = performance.now();
         lastReplyAt = now;
         if (typeof msg.ms === 'number') { msSamples.push(msg.ms); if (msSamples.length > 60) msSamples.shift(); }
@@ -297,13 +297,29 @@ export function createDetector({
       case 'error':
         // The worker replies to every frame, even on error: an error IS the reply (docs/02 §3 step 4),
         // so it frees the pump just like a result.
-        if (busy) { busy = false; inflightT = null; clearTimeout(watchdogTimer); lastReplyAt = performance.now(); }
+        // An init/load error is NOT a frame reply, so it must not free a frame that is still in flight.
+        if (busy && msg.stage !== 'init' && msg.op !== 'init' && msg.stage !== 'load') {
+          busy = false; inflightT = null; clearTimeout(watchdogTimer); lastReplyAt = performance.now();
+        }
+        if (!msg.fatal && (msg.stage === 'init' || msg.op === 'init')) { onInitError(msg); break; }
         if (msg.fatal && msg.stage === 'load' && (msg.source ?? 'self') === 'self' && !useCdn) { switchToCdn(); break; }
         if (msg.fatal) { onFatalError(msg); break; }
         safe(onError, { message: msg.message, fatal: false, stage: msg.stage });
         break;
       default: break;
     }
+  }
+
+  /**
+   * A failed init leaves the worker un-inited (later frames would error "frame received before init").
+   * Re-send init once and hold the pump for INIT_HOLD_MS; a second failure replaces the worker.
+   */
+  function onInitError(msg) {
+    safe(onError, { message: msg.message, fatal: false, stage: 'init' });
+    initErrors++;
+    if (initErrors >= 2) { initErrors = 0; restartWorker('init-failed'); return; }
+    nextDue = performance.now() + INIT_HOLD_MS;
+    if (worker) worker.postMessage({ type: 'init', w: width, h: height, settings: curSettings });
   }
 
   /** Fatal non-load error (Wasm abort, OOM): the worker cannot recover, so replace it (storm-guarded). */
