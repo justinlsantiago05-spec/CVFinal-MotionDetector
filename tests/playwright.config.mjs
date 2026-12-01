@@ -12,6 +12,7 @@ const PORT = Number(process.env.QA_PORT || 4173);
 export default defineConfig({
   testDir: HERE,
   testMatch: /.*\.spec\.mjs/,
+  testIgnore: process.env.SOAK ? [] : /soak\.spec/,   // the 10-minute soak only runs with SOAK=1
   outputDir: path.join(HERE, 'test-results'),
   globalSetup: path.join(HERE, 'helpers/global-setup.mjs'),
   timeout: 90_000,
