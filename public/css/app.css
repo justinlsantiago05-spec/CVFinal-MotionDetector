@@ -242,7 +242,7 @@ body > header { position: sticky; top: 0; z-index: 20; padding-top: env(safe-are
 .event-card button { all: unset; display: flex; flex-direction: column; width: 100%; cursor: pointer; }
 .event-card button:focus-visible { outline: none; }
 .event-card img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--stage-bg); }
-.event-card .name { display: block; padding: var(--space-2) var(--space-3) 0; font-size: var(--text-callout); font-weight: var(--weight-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.event-card .name { display: block; padding: var(--space-2) var(--space-3) 0; font-size: var(--text-callout); font-weight: var(--weight-semibold); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }   /* up to two lines: the default name "Motion at 14:03:22" must stay readable in a 2-column grid */
 .event-card .meta { display: block; padding: 0 var(--space-3) var(--space-3); font-size: var(--text-footnote); color: var(--text-2); font-variant-numeric: tabular-nums; }
 
 /* ---------- health stats ---------- */
@@ -323,3 +323,5 @@ dialog.sheet::backdrop { background: var(--scrim); }
 /* Toasts live inside the topmost open dialog (a modal makes the rest of the page inert, and Undo must stay clickable). */
 dialog .toast-region { position: sticky; z-index: 1; left: auto; top: auto; bottom: var(--space-4); translate: none; width: min(480px, 100%); margin: var(--space-4) auto 0; }
 dialog .toast { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }   /* no glass on the glass sheet */
+.sheet .segmented { margin: var(--space-3) 0; }
+@media (max-width: 719px) { .sheet-actions .btn { flex: 1 1 auto; } }

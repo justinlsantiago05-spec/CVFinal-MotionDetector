@@ -95,7 +95,7 @@ Copy keys are in the deck (section 5). "Announce" is the single polite message s
 | DBBlocked (error banner) | The database upgrade or reset is blocked by another tab | Close other Motion Detector tabs / Another tab is using an older version of your event library. | Reload | Focus moves to Reload. Announce title and message. Saving and the library are disabled until reload. |
 | StorageFull (info banner) | Quota hit; the app pruned to 20 and kept running | Storage is full / Older events were removed to make room. | Review events (opens the library) | No focus move. Announce title and message. |
 | DetectorRestarted (info banner) | Watchdog restarted the worker, or the user chose Restart detector | The detector restarted / Everything is running again. | none | No focus move. Announce the title. Auto-dismiss after 3 s. |
-| Incognito (info banner) | A heuristic (storage-estimate or quota check) suggests a private window. It can be wrong, so the copy states no browser behaviour as fact | Private window / Events are kept only while this window is open. | none | Shown once per session, dismissible with Close. No announce (the banner is read in page order). |
+| Incognito (info banner) | A heuristic (storage-estimate or quota check) suggests a private window. It can be wrong, so the copy states no browser behaviour as fact | Looks like a private window / Events are kept only while this window is open. | none | Shown once per session, dismissible with Close. No announce (the banner is read in page order). |
 
 Only one error banner at a time. Priority: DBBlocked, then camera errors, then OpenCVFailed, then info banners. Info banners queue; they never replace an error.
 
@@ -248,6 +248,13 @@ Sliders and mode toggle are usable before the camera starts (they only set value
 - **Error banner action:** the banner's action button (Try again, Reload) sends `RETRY` (or reloads). The main Start/Stop button is never relabelled to do this job.
 - **Live regions with dialogs:** a modal `<dialog>` makes everything outside it inert, so the page's `#status` is not heard while a sheet or alert is open. Each `<dialog>` therefore holds its own `role="status"` live region (present in its markup), and `announce()` routes to the topmost open dialog's region, or to `#status` when none is open. The one-message-per-tick rule applies per region.
 - **State messages** (the message line of each state in 1.1) render in one `.status-detail` line under the pill, the first child of `.banner-region`. Banners hold actions and errors.
+- **Announcing errors:** join title and message into one string without adding a second full stop. When the user presses Try again and the same error returns, announce it again (`repeat: true`); otherwise the press gives no feedback.
+- **Focus after a banner or link disappears:** Cancel (RequestingCamera) moves focus to **Start camera** on the Ready card. A successful Try again (or Start after CameraLost) moves focus to **Stop camera** if the focused element was removed. Focus must never fall back to `<body>`.
+- **Motion re-entry:** the pill may leave Motion only after the detector has been calm for about 1 second. A one-frame gap must not produce a second "Motion detected." inside the same cooldown.
+- **Info banners that never expire (Incognito)** need a **Close** button and must not block the queue of other info banners such as DetectorRestarted.
+- **Reset app data** sends `STOP` (state Stopped) as soon as the camera is torn down, and keeps Start disabled until the page reloads. The pill must never say Watching or Motion while the camera is off.
+- **Event card accessible name** must contain all the visible text (WCAG 2.5.3): include the motion size, for example "{name}, {date}, {pct} % of frame", or show less visible text.
+- **Plural:** use `controls.library.ariaOne` when n is 1.
 - **One status source of truth.** The `.status-pill` mirrors the machine state. `#status` receives text only through one function `announce(text)` that skips identical consecutive text and never sets two messages in the same tick.
 - **Toasts are visual** and not live regions. Anything a toast says that matters is also sent through `announce` (once).
 - **Banners** are not `role="alert"`. Their text is sent through `announce` when they appear. This avoids double reads.
@@ -295,12 +302,12 @@ The linter passes on this exact JSON (`node knowledge/ux-designer-apple-hig/exam
     "StorageFull":      { "title": "Storage is full",              "message": "Older events were removed to make room.", "action": "Review events" },
     "ResetBlocked":     { "title": "Close other tabs to finish resetting", "message": "Your data is deleted as soon as the other Motion Detector tabs close.", "action": "Try again" },
     "DetectorRestarted":{ "title": "The detector restarted",       "message": "Everything is running again." },
-    "Incognito":        { "title": "Private window",               "message": "Events are kept only while this window is open." }
+    "Incognito":        { "title": "Looks like a private window",  "message": "Events are kept only while this window is open." }
   },
   "controls": {
     "start":   { "label": "Start camera" },
     "stop":    { "label": "Stop camera" },
-    "library": { "label": "Library", "aria": "Event library, {n} events" },
+    "library": { "label": "Library", "aria": "Event library, {n} events", "ariaOne": "Event library, 1 event" },
     "details": { "label": "Detector status" },
     "privacy": { "label": "Privacy details" },
     "close":   { "label": "Close" },
@@ -399,7 +406,23 @@ The linter passes on this exact JSON (`node knowledge/ux-designer-apple-hig/exam
       "stored": "Each event saves the original snapshot, a copy with boxes, and a small thumbnail, only in this browser.",
       "backup": "If the detector can't load from this site, its file is downloaded from the jsDelivr CDN. jsDelivr can see your IP address and browser type, as with any download. Your video is never sent."
     },
-    "incognito": "Private window: events are kept only while it is open."
+    "incognito": "This looks like a private window: events are kept only while it is open.",
+    "values": {
+      "notLoaded": "Not loaded",
+      "none": "-",
+      "dbOpen": "open",
+      "dbBlocked": "blocked",
+      "dbClosed": "closed",
+      "dbOpening": "opening",
+      "ms": "{avg} ms (95th percentile {p95} ms)",
+      "last": "{s} s ago",
+      "restarts": "{n}",
+      "restartsWithReason": "{n} (last reason: {reason})",
+      "events": "{n} of 50",
+      "storage": "{used} of {quota}",
+      "size": "{w} x {h}",
+      "version": "{v}, {source}"
+    }
   }
 }
 ```

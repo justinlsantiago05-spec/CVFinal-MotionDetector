@@ -110,7 +110,7 @@ export const COPY = {
       "message": "Everything is running again."
     },
     "Incognito": {
-      "title": "Private window",
+      "title": "Looks like a private window",
       "message": "Events are kept only while this window is open."
     }
   },
@@ -123,7 +123,8 @@ export const COPY = {
     },
     "library": {
       "label": "Library",
-      "aria": "Event library, {n} events"
+      "aria": "Event library, {n} events",
+      "ariaOne": "Event library, 1 event"
     },
     "details": {
       "label": "Detector status"
@@ -326,7 +327,23 @@ export const COPY = {
       "stored": "Each event saves the original snapshot, a copy with boxes, and a small thumbnail, only in this browser.",
       "backup": "If the detector can't load from this site, its file is downloaded from the jsDelivr CDN. jsDelivr can see your IP address and browser type, as with any download. Your video is never sent."
     },
-    "incognito": "Private window: events are kept only while it is open."
+    "incognito": "This looks like a private window: events are kept only while it is open.",
+    "values": {
+      "notLoaded": "Not loaded",
+      "none": "-",
+      "dbOpen": "open",
+      "dbBlocked": "blocked",
+      "dbClosed": "closed",
+      "dbOpening": "opening",
+      "ms": "{avg} ms (95th percentile {p95} ms)",
+      "last": "{s} s ago",
+      "restarts": "{n}",
+      "restartsWithReason": "{n} (last reason: {reason})",
+      "events": "{n} of 50",
+      "storage": "{used} of {quota}",
+      "size": "{w} x {h}",
+      "version": "{v}, {source}"
+    }
   }
 };
 
