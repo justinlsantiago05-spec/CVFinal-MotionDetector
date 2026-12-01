@@ -188,7 +188,7 @@ Pitfalls (both verified in Chromium):
 - Setting `cv.onRuntimeInitialized` **after** the runtime already initialized never fires, and the app hangs on "Loading…". Always check `cv.Mat` first, and always use a timeout.
 - Prebuilt opencv.js (e.g. 4.12 from npm, our CDN fallback B) defines a legacy `Module.then`. **Never `return cv` from an async function, `await cv`, or `resolve(cv)` while `cv.then` exists.** The engine treats it as a thenable and loops forever, and the tab freezes. Delete `cv.then` first, as above. Show the loading state in the UI: `getVersionString?.()` once ready.
 
-In this app opencv.js is loaded **inside the worker** with `importScripts('/vendor/opencv-4.13.0/opencv.js')` (classic worker — see doc 02), not on the page.
+In this app opencv.js is loaded **inside the worker** with `importScripts('/vendor/opencv-4.12.0/opencv.js')` (classic worker — see doc 02), not on the page.
 
 ## Sources
 - OpenCV.js tutorials root: https://docs.opencv.org/4.13.0/d5/d10/tutorial_js_root.html

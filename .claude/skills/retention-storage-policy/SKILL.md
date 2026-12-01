@@ -11,7 +11,7 @@ Source: `docs/expert-roster.md` §3 and §4. The project rules are in `CLAUDE.md
 
 ## Save algorithm (docs/04 §5)
 1. Cooldown check **first**: `if (now - lastEventAt < cooldownMs) return null`. Set `lastEventAt = now` immediately (no double-save race). Default cooldown **10 s**.
-2. `await makeSnapshotBlob()`, outside any transaction.
+2. `await makeBlobs()` (resolves `{original, result, thumb}`), outside any transaction.
 3. One `readwrite` tx over `['events','settings']`: `events.add(record)`; `settings.put({key:'lastEventAt', value:now})`; `events.count()`; if `count > 50`, open a cursor ascending on the primary key and `cursor.delete()` the excess.
 4. `await txDone(tx)` and return the new id.
 

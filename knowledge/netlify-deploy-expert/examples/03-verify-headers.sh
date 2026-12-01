@@ -26,8 +26,8 @@ check /                                       '^permissions-policy: camera=\(sel
 check /                                       '^x-content-type-options: nosniff'                    'nosniff'
 check_not /js/cv-worker.js                    'immutable'                                           'app files are NOT immutable'
 check /js/cv-worker.js                        '^content-type: (text|application)/javascript'        'worker is JavaScript'
-check /vendor/opencv-4.13.0/opencv.js         '^cache-control: public, max-age=31536000, immutable' 'opencv immutable'
-check /vendor/opencv-4.13.0/opencv.js         '^content-type: (text|application)/javascript'        'opencv is JavaScript'
-check /vendor/opencv-4.13.0/opencv_js.wasm    '^content-type: application/wasm'                     'wasm MIME'
-check /vendor/opencv-4.12.0/opencv.js         '^HTTP/[0-9.]+ 404'                                   'missing files 404 (no SPA catch-all)'
+check /vendor/opencv-4.12.0/opencv.js         '^cache-control: public, max-age=31536000, immutable' 'opencv immutable'
+check /vendor/opencv-4.12.0/opencv.js         '^content-type: (text|application)/javascript'        'opencv is JavaScript'
+check /vendor/opencv-4.12.0/opencv_js.wasm    '^content-type: application/wasm'                     'wasm MIME'
+check /vendor/opencv-4.13.0/opencv.js         '^HTTP/[0-9.]+ 404'                                   'missing files 404 (no SPA catch-all)'
 exit $fail

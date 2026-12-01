@@ -74,7 +74,7 @@ At 10–15 fps, a few ms of OpenCV per frame on the main thread competes with UI
 ```
 MAIN THREAD (page)                                 WORKER (cv-worker.js, classic)
 ──────────────────                                 ──────────────────────────────
-getUserMedia → <video>                             importScripts('/vendor/opencv-4.13.0/opencv.js')
+getUserMedia → <video>                             importScripts('/vendor/opencv-4.12.0/opencv.js')
 UI: sliders, event library, overlay canvas         await cvReady()  → postMessage({type:'ready'})
 IndexedDB (events/settings/history)
                                                    on 'init'   → allocate(w,h)
@@ -128,7 +128,7 @@ Throttle to the target FPS (e.g. skip if less than `1000/TARGET_FPS` ms since th
 ### Worker side
 ```js
 // cv-worker.js  (classic worker)
-importScripts('/vendor/opencv-4.13.0/opencv.js');
+importScripts('/vendor/opencv-4.12.0/opencv.js');
 let off, octx;
 cvReady().then(cv => postMessage({ type: 'ready', version: cv.getVersionString?.() }))
          .catch(err => postMessage({ type: 'error', message: String(err) }));

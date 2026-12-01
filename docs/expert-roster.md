@@ -55,6 +55,9 @@ Covered by the roster instead:
 | `public/css/tokens.css`, `public/css/app.css`, visual specs | `ui-designer-apple-liquid-glass` (Sable) | Wren, `frontend-engineer` |
 | Flows, states, copy, a11y spec (`docs/ux-*.md`) | `ux-designer-apple-hig` (Wren) | Sable, `privacy-security-reviewer` |
 | `tests/` (Playwright, soak, IDB) and the DevTools runbook | `qa-test-engineer` | all owners |
+| `README.md` | `frontend-engineer` (body); deploy section by `netlify-deploy-expert` | `orchestrator`, `netlify-deploy-expert` |
+| `public/how-it-works.html`, `public/resources.html` (copy from Wren in `docs/ux-how-it-works.md`) | `frontend-engineer` | Wren, Sable |
+| `tests/fixtures/` | `qa-test-engineer` | all owners |
 | `netlify.toml`, `public/_headers` | `netlify-deploy-expert` | `privacy-security-reviewer`, `webassembly-expert` |
 | Privacy/security review sign-off | `privacy-security-reviewer` | `orchestrator` |
 

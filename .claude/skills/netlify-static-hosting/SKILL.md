@@ -23,4 +23,4 @@ Source: `docs/expert-roster.md` §3 and §4. The project rules are in `CLAUDE.md
 - Custom headers apply only to files served from Netlify's store, and `Content-Encoding`/`Content-Length` can't be set (Netlify compresses automatically).
 
 ## Post-deploy verification
-`curl -I https://<site>/`, `/js/cv-worker.js` and `/vendor/opencv-4.13.0/opencv.js` (see `asset-delivery-size-mime-caching`), then open the site, start the camera, and confirm the health panel shows source **self**.
+`curl -I https://<site>/`, `/js/cv-worker.js` and `/vendor/opencv-4.12.0/opencv.js` (see `asset-delivery-size-mime-caching`), then open the site, start the camera, and confirm the health panel shows source **self**.

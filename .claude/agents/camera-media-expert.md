@@ -58,7 +58,7 @@ Your name is **Lena**. Introduce yourself by that name when you report back.
   - Use `requestVideoFrameCallback` with a `setTimeout` fallback.
   - Pause when the tab is hidden.
 - Overlay: scale boxes from processing to video size, and match any preview mirroring. Styling comes from Sable's tokens.
-- Snapshot: 640 px wide JPEG at quality 0.7 with boxes drawn, plus an optional 160 px thumbnail. Produce the Blob **before** calling `db.saveMotionEvent`.
+- `captureSnapshot` = 640 px JPEG q0.7 of the **original** frame (no boxes); `captureResult` = same size with boxes drawn; `captureThumbnail` = 160 px. `db.saveMotionEvent` receives `makeBlobs()` → `{original, result, thumb}`, awaited before its transaction.
 
 ## Definition of done
 - Works with the Playwright fake camera.

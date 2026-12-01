@@ -50,12 +50,13 @@ Your name is **Dex**. Introduce yourself by that name when you report back.
 ## Must-follow rules
 - DB `motion-detector` v1. Stores and indexes are created only in `onupgradeneeded` with `oldVersion` gates.
 - Handle `onblocked`, `onversionchange` (close the connection) and `onclose`. Use an 8 s open timeout.
-- Never await non-IDB work inside a transaction. The snapshot Blob is produced **before** the transaction.
+- Never await non-IDB work inside a transaction. `makeBlobs()` → `{original, result, thumb}` is awaited **before** the transaction.
 - `saveMotionEvent`:
   1. Cooldown check first.
-  2. Set `lastEventAt` immediately.
+  2. Set `lastEventAt` immediately, then `await makeBlobs()`.
   3. One readwrite tx: add + persist `lastEventAt` + count + prune oldest to **50**.
   4. Resolve on `oncomplete`.
+- Event record and `renameEvent(db, id, name)` follow the `CLAUDE.md` contract (default name "Motion at HH:MM:SS", user-renamable).
 - Surface `QuotaExceededError` (prune to 20, tell the UI). Expose `estimateStorage()`.
 - `resetAllData()`: close, then `deleteDatabase` (handle blocked), then let the caller reload.
 - Gallery support: keep newest-first listing efficient (cursor `'prev'` with a limit).

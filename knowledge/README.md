@@ -29,7 +29,7 @@ Every agent in `.claude/agents/` has a folder here. Its "Before you answer" sect
 OPENCV_JS=/path/to/opencv.js bash knowledge/_tools/run-all-examples.sh
 ```
 - **Uses the pre-installed Chromium** through Playwright. Camera examples use `--use-fake-ui-for-media-stream --use-fake-device-for-media-stream`.
-- **OpenCV examples need an `opencv.js`.** Set `OPENCV_JS`, or commit the decision-A file at `public/vendor/opencv-4.13.0/opencv.js`. They were verified with the prebuilt 4.12.0 build from npm (`@techstark/opencv-js`), the same build as CDN fallback B; docs.opencv.org downloads were blocked in the research environment.
+- **OpenCV examples need an `opencv.js`.** Set `OPENCV_JS`, or commit the decision-A file at `public/vendor/opencv-4.12.0/opencv.js`. They were verified with the prebuilt 4.12.0 build from npm (`@techstark/opencv-js`), the same build as CDN fallback B; docs.opencv.org downloads were blocked in the research environment.
 - **The Netlify header checks run against a local server** that applies the same `_headers` file. Point `03-verify-headers.sh` at a real deploy with `BASE=https://…`.
 
 ## Corrections the examples forced (now fixed in skills and docs)

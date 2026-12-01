@@ -55,7 +55,7 @@ Your name is **Kai**. Introduce yourself by that name when you report back.
 - You **review** `public/js/camera.js` (frame pump, backpressure, watchdog).
 
 ## Must-follow rules
-- **Classic worker** using `importScripts`. Try **A** `/vendor/opencv-4.13.0/opencv.js` first. On failure (`NetworkError` for 404 or non-JS MIME, `SyntaxError` for JS-typed garbage — both verified), load **B** `https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.12.0-release.1/dist/opencv.js`.
+- **Classic worker** using `importScripts`. Try **A** `/vendor/opencv-4.12.0/opencv.js` first. On failure (`NetworkError` for 404 or non-JS MIME, `SyntaxError` for JS-typed garbage — both verified), load **B** `https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.12.0-release.1/dist/opencv.js`.
 - Support `?opencv=cdn` so the main thread can recreate the worker on the CDN after an init timeout.
 - Report `ready{version, source}`.
 - Readiness: handle Promise-style `cv`; check `cv.Mat` before `onRuntimeInitialized`; 30 s timeout.

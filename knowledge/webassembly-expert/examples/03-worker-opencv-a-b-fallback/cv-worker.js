@@ -1,10 +1,10 @@
 // Example 03 (worker side) — the project's opencv.js bootstrap in a CLASSIC worker:
 //   A (self-hosted) → on failure B (CDN), readiness with timeout, `Module.then` trap removed,
 //   frames arrive as transferred ArrayBuffers, one reply per message (always reply).
-// In the real app A = '/vendor/opencv-4.13.0/opencv.js' and B = the pinned jsDelivr URL.
+// In the real app A = '/vendor/opencv-4.12.0/opencv.js' and B = the pinned jsDelivr URL.
 // Here the page passes them as ?a=…&b=… so the test can simulate a missing/HTML-rewritten A.
 const params = new URLSearchParams(self.location.search);
-const OPENCV_SELF = params.get('a') || '/vendor/opencv-4.13.0/opencv.js';
+const OPENCV_SELF = params.get('a') || '/vendor/opencv-4.12.0/opencv.js';
 const OPENCV_CDN = params.get('b') || 'https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.12.0-release.1/dist/opencv.js';
 
 let source = 'self', loadError = null;

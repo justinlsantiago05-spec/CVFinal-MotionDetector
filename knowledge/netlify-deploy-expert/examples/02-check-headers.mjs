@@ -16,7 +16,7 @@ assert.ok(fs.existsSync(headersPath), '_headers must be inside the publish direc
 const rules = parseHeadersFile(fs.readFileSync(headersPath, 'utf8'));
 
 const h = (p) => Object.fromEntries(Object.entries(headersFor(rules, p)).map(([k, v]) => [k.toLowerCase(), v]));
-const paths = ['/', '/index.html', '/js/main.js', '/js/cv-worker.js', '/vendor/opencv-4.13.0/opencv.js', '/vendor/opencv-4.13.0/opencv_js.wasm'];
+const paths = ['/', '/index.html', '/js/main.js', '/js/cv-worker.js', '/vendor/opencv-4.12.0/opencv.js', '/vendor/opencv-4.12.0/opencv_js.wasm'];
 const table = Object.fromEntries(paths.map(p => [p, h(p)]));
 
 for (const p of paths) {
@@ -24,13 +24,13 @@ for (const p of paths) {
   assert.match(table[p]['permissions-policy'], /camera=\(self\)/, p);
   assert.match(table[p]['permissions-policy'], /microphone=\(\)/, p);
 }
-assert.equal(table['/vendor/opencv-4.13.0/opencv.js']['cache-control'], 'public, max-age=31536000, immutable');
+assert.equal(table['/vendor/opencv-4.12.0/opencv.js']['cache-control'], 'public, max-age=31536000, immutable');
 const csp = table['/']['content-security-policy-report-only'] ?? table['/']['content-security-policy'];
 assert.ok(csp, 'a CSP (Report-Only first) is set');
 for (const needed of ["'wasm-unsafe-eval'", "'unsafe-eval'", 'https://cdn.jsdelivr.net']) assert.ok(csp.includes(needed), `script-src needs ${needed}`);
 assert.match(csp, /connect-src[^;]*\bdata:/, 'single-file opencv.js fetches a data: URL');
 for (const p of ['/', '/index.html', '/js/main.js', '/js/cv-worker.js']) assert.equal(table[p]['cache-control'], undefined, `${p} must keep Netlify's default revalidation`);
-assert.equal(table['/vendor/opencv-4.13.0/opencv_js.wasm']['content-type'], 'application/wasm');
+assert.equal(table['/vendor/opencv-4.12.0/opencv_js.wasm']['content-type'], 'application/wasm');
 
 const toml = fs.readFileSync(path.join(site, 'netlify.toml'), 'utf8');
 assert.match(toml, /^\s*publish\s*=\s*"public"/m);

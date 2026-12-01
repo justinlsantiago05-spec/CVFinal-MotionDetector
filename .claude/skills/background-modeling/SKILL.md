@@ -27,5 +27,5 @@ cv.absdiff(gray, bg8, diff);
 - Always `mog.delete()` on stop.
 
 ## Warm-up and robustness
-- Ignore the first ~30 frames (auto-exposure, model learning). Report `state: 'warming-up'`.
-- Use `copyTo`, **not** `clone()`. `clone()` was shallow in some Emscripten builds; 4.13 patches it but the 4.12 CDN fallback may not.
+- Ignore the first ~30 frames (auto-exposure, model learning). Report `state: 'warming-up'` (also after every sensitivity change in MOG2 mode, since MOG2 is recreated). No alerts or event saves while warming up.
+- Use `copyTo`, **not** `clone()`. `clone()` was shallow in some Emscripten builds; 4.13 patches it but our 4.12 builds (A and B) may not.

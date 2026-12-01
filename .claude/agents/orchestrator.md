@@ -71,7 +71,7 @@ Run them **in sequence inside the wave**. `webassembly-expert` lands the worker 
 ## Locked decisions you enforce
 - Browser-only, static Netlify site, no servers or API keys.
 - OpenCV.js in a classic Web Worker; IndexedDB (newest 50, cooldown).
-- **opencv.js: A = self-host the full prebuilt 4.13.0 file at `/vendor/opencv-4.13.0/opencv.js`; B = pinned jsDelivr CDN (`@techstark/opencv-js@4.12.0-release.1`) as runtime backup only.**
+- **opencv.js: A = self-host the full prebuilt 4.12.0 file (`@techstark/opencv-js@4.12.0-release.1`; user-approved in place of 4.13.0, which could not be downloaded) at `/vendor/opencv-4.12.0/opencv.js`; B = pinned jsDelivr CDN (`@techstark/opencv-js@4.12.0-release.1`) as runtime backup only.**
 - If Netlify rejects the >10 MB file, stop and ask the user before changing A.
 
 ## Talking to the user
