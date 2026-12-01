@@ -126,19 +126,20 @@ Each agent's model (`model:` field), first name and personality are listed in `d
 
 **`db.js` exports** (ES module)
 - `openDB({onBlocked, onVersionChange, onClose, timeoutMs}?)` (all optional; rejects with `DBOpenTimeout`)
-- `saveMotionEvent(db, event, makeBlobs) → id | null` (null = within cooldown). `makeBlobs()` resolves `{original, result, thumb}` and is awaited **before** the transaction. Optional 4th arg `{onQuotaPruned}`; throws `StorageFullError` if quota still fails.
+- `saveMotionEvent(db, event, makeBlobs) → id | null` (null = within cooldown). `makeBlobs()` is awaited **before** the transaction and must provide Blob `result` and Blob `thumb` (`original` optional), else `TypeError` and the cooldown is restored. Only allowlisted fields are stored. The cooldown is enforced inside the write transaction (holds across tabs). Optional 4th arg `{onQuotaPruned}`; throws `StorageFullError` if quota still fails.
 - Event record: `{id, timestamp, name, motionPercent, motionAreaPx, boxCount, boxes, frameSize:{w,h}, settings:{sensitivity,minSizePct,mode}, original: Blob (JPEG frame), result: Blob (JPEG frame with boxes drawn), thumb: Blob}`. Default `name` is like "Motion at 14:03:22"; the user can rename it.
 - `renameEvent(db, id, name)`
-- `listEvents(db, {limit}) → newest first`
+- `listEvents(db, {limit}) → newest first` (`limit`: non-negative integer, or omit for all; else `RangeError`)
 - `getEvent(db, id)`
 - `deleteEvent(db, id)`
+- `deleteEvents(db, ids)` (batch delete in one transaction, e.g. flush deferred Undo deletes on pagehide; missing ids ignored)
 - `clearEvents(db)`
 - `getSettings(db)`
-- `saveSettings(db, partial)`
+- `saveSettings(db, partial)` (validates and coerces; silently drops invalid values: sensitivity 1–100, minSizePct 0.1–10, mode `running-average|mog2`, cooldownMs ≥ 0)
 - `startSession(db) → id`
 - `endSession(db, id, stats)`
 - `estimateStorage()`
-- `resetAllData(db)`
+- `resetAllData(db, {onComplete} = {}) → 'deleted' | 'blocked'` (`'blocked'` = NOT yet deleted; `onComplete('deleted'|'error')` fires once the queued delete finishes)
 
 **`camera.js` exports** (ES module)
 - `startCamera(videoEl, constraints?) → stream`

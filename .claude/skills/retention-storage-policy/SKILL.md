@@ -19,5 +19,6 @@ Source: `docs/expert-roster.md` §3 and §4. The project rules are in `CLAUDE.md
 - Storage math: 50 × ~60 KB ≈ 3 MB. Show `navigator.storage.estimate()` in the health panel. Optionally call `navigator.storage.persist()` after the first save.
 - Quota error → prune to 20, report it through the optional 4th argument `saveMotionEvent(db, event, makeBlobs, {onQuotaPruned})`, keep running. If it still cannot save, throw `StorageFullError`.
 - `history`: one row per camera session; prune to 200.
-- **Reset all data**: `db.close()` → `indexedDB.deleteDatabase('motion-detector')` (handle `onblocked`) → reload.
+- **Reset all data**: `resetAllData(db, {onComplete})` closes the DB and deletes `motion-detector`. It returns `'deleted'` or `'blocked'`; `'blocked'` means NOT yet deleted, so wait for `onComplete('deleted'|'error')` before reloading or claiming data is gone.
+- **Batch delete**: `deleteEvents(db, ids)` removes many events in one transaction (missing ids ignored); use it to flush deferred Undo deletes on pagehide.
 - UX (Wren): show "Keeps the latest 50 events" and the cooldown in plain words. Privacy (SEC): data never leaves the device, and deletion is real.
