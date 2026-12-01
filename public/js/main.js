@@ -6,7 +6,7 @@ import { createStateMachine, PILL, CAMERA_ERRORS, ERROR_STATES, RUNNING, copyKey
 import { announce } from './ui/announce.js';
 import { initDialogs, openDialog } from './ui/dialogs.js';
 import { bindSlider, createPersister } from './ui/sliders.js';
-import { showError, showOverlay, clearError, showInfo, flushInfo, setStatusDetail } from './ui/banners.js';
+import { showError, showOverlay, showNotice, clearError, showInfo, flushInfo, setStatusDetail } from './ui/banners.js';
 import { showToast } from './ui/toasts.js';
 import { createLibrary, confirmAlert } from './ui/library.js';
 import { startCamera, stopCamera, createDetector, makeEventBlobs } from './camera.js';
@@ -19,7 +19,8 @@ const video = $('video'), overlay = $('overlay');
 const lookup = (path) => path.split('.').reduce((o, k) => o?.[k], COPY);
 document.querySelectorAll('[data-copy]').forEach((el) => { const v = lookup(el.dataset.copy); if (typeof v === 'string') el.textContent = v; });
 $('stuck-steps').replaceChildren(...COPY.help.stuck.steps.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
-$('library-btn').setAttribute('aria-label', fmt(COPY.controls.library.aria, { n: 0 }));
+const libraryAria = (n) => (n === 1 ? COPY.controls.library.ariaOne : fmt(COPY.controls.library.aria, { n }));
+$('library-btn').setAttribute('aria-label', libraryAria(0));
 $('health-btn').setAttribute('aria-label', COPY.controls.details.label); $('health-btn').title = COPY.controls.details.label;
 initDialogs();
 
@@ -31,7 +32,7 @@ const detectorSettings = () => ({ sensitivity: Math.round(settings.sensitivity),
 const applyLive = (partial) => { settings = { ...settings, ...partial }; detector?.updateSettings(detectorSettings()); };
 
 const hintEls = { sensitivity: $('sensitivity-hint'), minSize: $('minSize-hint') };
-const hintText = (key) => `${COPY.sliders[key].help} ${COPY.sliders[key].min} to ${COPY.sliders[key].max}.`;   // end labels live in the hint text
+const hintText = (key) => `${COPY.sliders[key].help} ${COPY.sliders[key].min} to ${COPY.sliders[key].max.toLowerCase()}.`;   // end labels live in the hint text
 const setHint = (key, text) => { hintEls[key].textContent = text; };
 Object.keys(hintEls).forEach((k) => setHint(k, hintText(k)));
 const adaptive = () => settings.mode === 'mog2';
@@ -55,6 +56,7 @@ const pill = document.querySelector('.status-pill');
 const startStop = $('start-stop');
 let userStarted = false;      // true while an error would follow the user's own Start/Try again press
 let warmedOnce = false;
+let resetting = false;     // Reset app data in progress: Start stays disabled until the page reloads
 
 function render(state, prev, event) {
   const key = copyKey(state, event);
@@ -69,7 +71,8 @@ function render(state, prev, event) {
   $('ready-card').hidden = state !== 'Ready';
   startStop.hidden = state === 'Ready';
   startStop.textContent = running ? COPY.controls.stop.label : COPY.controls.start.label;
-  startStop.disabled = ['LoadingOpenCV', 'RequestingCamera', 'OpenCVFailed', 'InsecureContext'].includes(state);
+  startStop.disabled = resetting || ['LoadingOpenCV', 'RequestingCamera', 'OpenCVFailed', 'InsecureContext'].includes(state);
+  $('ready-start').disabled = resetting;
 
   clearError();
   if (isError) {
@@ -98,7 +101,11 @@ function render(state, prev, event) {
   if (event === 'CAMERA_LOST') { /* announced with the banner */ }
   else if (!isError && state !== 'Motion' && !(state === 'Watching' && prev === 'Motion')) announce(COPY.announce[key]);
 
-  if (prev === 'Ready' && !isError && document.activeElement === document.body) startStop.focus();
+  // Focus must never fall back to <body> after a control disappears (Cancel link, banner action, Ready card).
+  if (prev !== null && !isError && document.activeElement === document.body && !document.querySelector('dialog[open]')) {
+    const target = state === 'Ready' ? $('ready-start') : (!startStop.hidden && !startStop.disabled ? startStop : null);
+    target?.focus();
+  }
 }
 const machine = createStateMachine('LoadingOpenCV', (next, prev, event) => { render(next, prev, event); enter(next, prev, event); });
 
@@ -174,7 +181,7 @@ function cameraLost() {
   teardownCamera();
   machine.send('CAMERA_LOST');
 }
-function cancelRequest() { userStarted = false; teardownCamera(); machine.send('CANCEL'); }
+function cancelRequest() { userStarted = false; teardownCamera(); machine.send('CANCEL'); $('ready-start').focus(); }
 
 function enter(state, prev) {
   if (state === 'RequestingCamera') beginCamera();
@@ -191,6 +198,7 @@ function errorAction(state) {
   if (state === 'OpenCVFailed') detector.retryLoad();   // primary source first; not a restart
 }
 function startPressed() {
+  if (resetting) return;
   userStarted = true;
   if (machine.state === 'Ready' && !isSecureContext) { machine.send('INSECURE'); return; }   // checked before startCamera
   if (['Ready', 'Stopped'].includes(machine.state)) machine.send('START');
@@ -203,7 +211,14 @@ document.addEventListener('visibilitychange', () => machine.send(document.hidden
 addEventListener('pagehide', () => { endSessionNow(); });   // camera.js stops tracks and the detector on pagehide
 
 // ---------- results ----------
-let saving = false;
+let saving = false, calmSince = 0, lastMotionAnnounceAt = 0;
+const CALM_MS = 1000;   // hysteresis: leave Motion only after ~1 s of calm, so a one-frame gap is not a second alarm
+function announceMotion(text, { force = false } = {}) {
+  const now = Date.now();
+  if (!force && now - lastMotionAnnounceAt < settings.cooldownMs) return;   // re-entry inside the cooldown stays quiet
+  lastMotionAnnounceAt = now;
+  announce(text, { repeat: true });
+}
 async function handleResult(r) {
   const st = machine.state;
   if (!RUNNING.includes(st) || st === 'Paused') return;
@@ -212,11 +227,17 @@ async function handleResult(r) {
     return;
   }
   if (st === 'WarmingUp') machine.send('WARM');
-  if (r.state === 'watching') { machine.send('CALM'); return; }
+  if (r.state === 'watching') {
+    if (machine.state !== 'Motion') { calmSince = 0; machine.send('CALM'); return; }
+    calmSince ||= performance.now();
+    if (performance.now() - calmSince >= CALM_MS) { calmSince = 0; machine.send('CALM'); }
+    return;
+  }
   if (r.state !== 'motion') return;
+  calmSince = 0;
   const entering = machine.state !== 'Motion';
   if (entering) machine.send('MOTION');
-  if (saving || !db) { if (entering) announce(COPY.announce.MotionNotSaved, { repeat: true }); return; }
+  if (saving || !db) { if (entering) announceMotion(COPY.announce.MotionNotSaved); return; }
   saving = true;
   try {
     const boxes = r.boxes ?? [];
@@ -224,12 +245,12 @@ async function handleResult(r) {
       timestamp: Date.now(), motionPercent: r.motionPct, motionAreaPx: r.motionAreaPx, boxCount: boxes.length, boxes,
       frameSize: { w: r.w, h: r.h }, settings: detectorSettings(),
     }, () => makeEventBlobs(video, boxes, r.w, r.h), { onQuotaPruned: showStorageFull });
-    if (id === null) { if (entering) announce(COPY.announce.MotionNotSaved, { repeat: true }); }   // inside the cooldown
+    if (id === null) { if (entering) announceMotion(COPY.announce.MotionNotSaved); }   // inside the cooldown
     else onEventSaved();
   } catch (e) {
     if (e?.name === 'StorageFullError') showStorageFull();
     else console.error('save failed', e);
-    if (entering) announce(COPY.announce.MotionNotSaved, { repeat: true });
+    if (entering) announceMotion(COPY.announce.MotionNotSaved);
   } finally { saving = false; }
 }
 function showStorageFull() {
@@ -244,6 +265,7 @@ async function onEventSaved() {
   badge.addEventListener('animationend', () => badge.classList.remove('is-bumped'), { once: true });
   startCooldown(settings.cooldownMs);
   showToast(COPY.library.saved.message);
+  lastMotionAnnounceAt = Date.now();
   announce(COPY.announce.MotionSaved, { repeat: true });
 }
 
@@ -270,8 +292,8 @@ const library = createLibrary({
   rename: async (id, name) => { if (db) await dbApi.renameEvent(db, id, name); },
   onCount: (n) => {
     $('library-badge').textContent = String(Math.min(n, MAX_EVENTS));
-    $('library-btn').setAttribute('aria-label', fmt(COPY.controls.library.aria, { n }));
-    $('h-events').textContent = `${n} of ${MAX_EVENTS}`;
+    $('library-btn').setAttribute('aria-label', libraryAria(n));
+    $('h-events').textContent = fmt(COPY.health.values.events, { n });
   },
   onStart: () => { if (['Ready', 'Stopped'].includes(machine.state)) startPressed(); },
 });
@@ -310,7 +332,10 @@ async function initDb() {
     sessionStorage.removeItem('reset-done');
     showToast(COPY.resetDone.message); announce(COPY.announce.ResetDone);
   }
-  dbApi.estimateStorage().then((s) => { if (s && s.quota && s.quota < 150 * 1024 * 1024) showInfo({ title: COPY.states.Incognito.title, message: COPY.states.Incognito.message }, { silent: true }); });
+  dbApi.estimateStorage().then((s) => { if (s && s.quota && s.quota < 150 * 1024 * 1024) {   // heuristic only; it can be wrong
+      showNotice({ title: COPY.states.Incognito.title, message: COPY.states.Incognito.message, closeLabel: COPY.controls.close.label });
+      $('incognito-note').hidden = false;
+    } });
 }
 initDb();
 
@@ -322,20 +347,22 @@ function openPrivacy() {
 $('ready-privacy').addEventListener('click', openPrivacy);
 
 const fmtBytes = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1e3)} kB`);
+const V = COPY.health.values;
+const dbLabel = () => (db ? V.dbOpen : ({ blocked: V.dbBlocked, closed: V.dbClosed, opening: V.dbOpening }[dbStatus] ?? V.none));
 let healthTimer = 0;
 async function refreshHealth() {
   const s = detector.stats();
-  const src = s.source ? COPY.health.sourceValues[s.source] : null;
-  $('h-opencv').textContent = s.version ? `${s.version}, ${src}` : '-';
+  $('h-opencv').textContent = s.version ? fmt(V.version, { v: s.version, source: COPY.health.sourceValues[s.source] }) : V.notLoaded;
   $('h-fps').textContent = String(s.fps);
-  $('h-ms').textContent = `${s.msAvg} ms (p95 ${s.msP95} ms)`;
-  $('h-reply').textContent = s.lastReplyAgoMs == null ? '-' : `${(s.lastReplyAgoMs / 1000).toFixed(1)} s ago`;
-  $('h-restarts').textContent = s.lastRestartReason ? `${s.restarts} (last: ${s.lastRestartReason})` : String(s.restarts);
-  $('h-camera').textContent = video.videoWidth ? `${video.videoWidth} × ${video.videoHeight}` : '-';
-  $('h-db').textContent = db ? 'open' : dbStatus;
+  $('h-ms').textContent = fmt(V.ms, { avg: s.msAvg, p95: s.msP95 });
+  $('h-reply').textContent = s.lastReplyAgoMs == null ? V.none : fmt(V.last, { s: (s.lastReplyAgoMs / 1000).toFixed(1) });
+  $('h-restarts').textContent = s.lastRestartReason ? fmt(V.restartsWithReason, { n: s.restarts, reason: s.lastRestartReason }) : fmt(V.restarts, { n: s.restarts });
+  $('h-camera').textContent = video.videoWidth ? fmt(V.size, { w: video.videoWidth, h: video.videoHeight }) : V.none;
+  $('h-db').textContent = dbLabel();
   const est = await dbApi.estimateStorage();
-  $('h-storage').textContent = est ? `${fmtBytes(est.usage)} of ${fmtBytes(est.quota)}` : '-';
+  $('h-storage').textContent = est ? fmt(V.storage, { used: fmtBytes(est.usage), quota: fmtBytes(est.quota) }) : V.none;
 }
+refreshHealth();   // fills the rows from the deck (no hard-coded duplicates in the HTML)
 // At most 2x per second while the sheet is open. Not a live region; plain DOM, works even if the detector is broken.
 new MutationObserver(() => {
   const open = $('health').open;
@@ -355,7 +382,9 @@ function showResetBlocked() {
 async function startReset() {
   if (resetQueued) { showResetBlocked(); return; }
   resetQueued = true;
+  resetting = true; startStop.disabled = true; $('ready-start').disabled = true;     // Start stays off until the reload
   teardownCamera(); detector.stop(); $('health').close();
+  if (RUNNING.includes(machine.state)) machine.send('STOP');                         // never say Watching/Motion with the camera off
   const handle = db; db = null; dbStatus = 'closed';
   const done = (r) => {
     if (r === 'deleted') { sessionStorage.setItem('reset-done', '1'); location.reload(); }

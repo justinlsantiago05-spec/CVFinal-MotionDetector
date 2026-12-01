@@ -2,6 +2,12 @@
 // text goes through announce(). Only one error banner at a time; info banners queue behind it and never replace it.
 import { announce } from './announce.js';
 
+/** Title + message as one string with a single full stop between and none doubled at the end. */
+export const joinAnnouncement = (title, message) => {
+  const t = String(title).replace(/[.!?]+$/, '');
+  return message ? `${t}. ${message}` : t;
+};
+
 const host = () => document.getElementById('banners');
 let errorBanner = null;
 const infoQueue = [];
@@ -31,7 +37,7 @@ export function showError(opts, { focus = false } = {}) {
   clearError();
   const { el, btn } = build('error', opts);
   errorBanner = el; host().append(el);
-  announce([opts.title, opts.message].filter(Boolean).join('. ') + '.');
+  announce(joinAnnouncement(opts.title, opts.message), { repeat: true });   // repeat: a Try again that fails again must still give feedback
   if (focus && btn) btn.focus();
   return el;
 }
@@ -42,7 +48,7 @@ export function showOverlay(opts, { focus = false } = {}) {
   overlayEl?.remove();
   const { el, btn } = build('error', opts);
   overlayEl = el; host().prepend(el);
-  announce([opts.title, opts.message].filter(Boolean).join('. ') + '.');
+  announce(joinAnnouncement(opts.title, opts.message), { repeat: true });
   if (focus && btn) btn.focus();
 }
 export const hasError = () => !!errorBanner;
@@ -76,4 +82,12 @@ export function setStatusDetail(message, { link, onLink } = {}) {
     b.addEventListener('click', () => onLink?.()); el.append(' ', b);
   }
   el.hidden = false;
+}
+
+/** Info notice that never expires (Incognito): has its own Close button and sits outside the info queue, so it never blocks other info banners. */
+export function showNotice({ title, message, closeLabel }, { silent = true } = {}) {
+  const { el } = build('info', { title, message, action: closeLabel, onAction: () => el.remove() });
+  host().append(el);
+  if (!silent) announce(joinAnnouncement(title, message));
+  return el;
 }

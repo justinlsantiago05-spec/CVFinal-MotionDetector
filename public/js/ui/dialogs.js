@@ -1,6 +1,7 @@
 // Native <dialog> + showModal(): built-in focus trap, inert page, Esc (cancel) and ::backdrop.
 // Each dialog remembers its opener and returns focus there on close (close(), Esc, or form dismissal).
 import { registerDialog, unregisterDialog } from './announce.js';
+import { clearToasts } from './toasts.js';
 
 const openers = new Map();
 
@@ -15,6 +16,7 @@ function homeToasts() {
 export function openDialog(id, opener = document.activeElement) {
   const dialog = document.getElementById(id);
   if (!dialog || dialog.open) return dialog;
+  clearToasts();
   openers.set(dialog, opener);
   registerDialog(dialog);
   dialog.showModal();

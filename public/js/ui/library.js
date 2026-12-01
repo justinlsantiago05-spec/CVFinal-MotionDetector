@@ -37,7 +37,8 @@ export function createLibrary(source) {
       if (!url) { url = URL.createObjectURL(e.thumb ?? e.result); thumbUrls.set(e.id, url); }
       const li = document.createElement('li'); li.className = 'event-card';
       const b = document.createElement('button'); b.type = 'button'; b.dataset.id = e.id;
-      b.setAttribute('aria-label', fmt(COPY.library.cardLabel, { name: nameOf(e), date: dateOf(e.timestamp) }));
+      // The name must contain all the visible text (WCAG 2.5.3): name, date and motion size.
+      b.setAttribute('aria-label', `${fmt(COPY.library.cardLabel, { name: nameOf(e), date: dateOf(e.timestamp) })}, ${fmt(COPY.sliders.minSize.output, { v: Number(e.motionPercent).toFixed(1) })}`);
       const img = document.createElement('img'); img.src = url; img.alt = fmt(COPY.event.view.thumbAlt, { name: nameOf(e) }); img.width = 160; img.height = 120;
       const name = document.createElement('span'); name.className = 'name'; name.textContent = nameOf(e); name.setAttribute('aria-hidden', 'true');
       const meta = document.createElement('span'); meta.className = 'meta'; meta.textContent = `${dateOf(e.timestamp)} · ${Number(e.motionPercent).toFixed(1)} %`; meta.setAttribute('aria-hidden', 'true');

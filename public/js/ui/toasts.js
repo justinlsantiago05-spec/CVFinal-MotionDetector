@@ -27,3 +27,6 @@ export function showToast(text, { actionLabel, onAction, onEnd, duration = 4000 
   host.append(el); current = handle; arm();
   return handle;
 }
+
+/** Dismiss any visible toast (e.g. when another dialog opens, so an old one never sits over new content). A pending Undo is final. */
+export function clearToasts() { current?.dismiss(); }
