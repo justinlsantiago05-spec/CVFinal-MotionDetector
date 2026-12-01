@@ -66,10 +66,10 @@ Copy keys are in the deck (section 5). "Announce" is the single polite message s
 | State | Pill (`data-state`) | Title / message | Primary action | Announce | Notes |
 |---|---|---|---|---|---|
 | LoadingOpenCV | `loading` | Getting the detector ready / This takes a few seconds the first time. | none | "Getting the detector ready" | Start camera is disabled with a visible reason. Library is browsable. |
-| LoadingOpenCV + fallback | `loading` | Using a backup source / only its file is loading from a backup. Your video is never sent. | none | "Using a backup source" (once) | Replaces the message in place; no focus move. |
+| LoadingOpenCV + fallback | `loading` | Using a backup source / its file is loading from a backup source (jsDelivr). Your video is never sent. | Privacy details (link) | "Using a backup source" (once) | Replaces the message in place; no focus move. The Privacy details link opens the status sheet. |
 | OpenCVFailed | `error` | The detector couldn't load / Check your connection and try again. | Try again | title and message together as one string | Error banner. Focus moves to Try again. |
 | Ready | `ready` | Ready when you are / Video stays on this device and is never uploaded. | Start camera | "Ready. Start camera when you are." | The only primary action on screen. A **Privacy details** link opens the status sheet. |
-| RequestingCamera | `waiting` | Waiting for camera access / Choose Allow in your browser's prompt. | none | "Waiting for camera access" | Never blocks the rest of the UI. The prompt may never be answered. |
+| RequestingCamera | `loading` | Waiting for camera access / Choose Allow in your browser's prompt. | none | "Waiting for camera access" | Never blocks the rest of the UI. The prompt may never be answered. |
 | CameraDenied | `error` | Camera access is off / Turn it on from the camera icon in the address bar, then try again. | Try again | title and message | Banner plus "How do I do this?" disclosure. Focus moves to Try again. No modal. |
 | CameraBusy | `error` | Your camera is busy / Another app is using it. Close that app, then try again. | Try again | title and message | Same pattern. |
 | NoCamera | `error` | No camera found / Connect a camera, then try again. | Try again | title and message | Same pattern. |
@@ -77,7 +77,7 @@ Copy keys are in the deck (section 5). "Announce" is the single polite message s
 | WarmingUp (Relearning) | `warming` | Learning the scene again / Your change needs a fresh look. Alerts and saves resume in a few seconds. | Stop camera | "Learning the scene again" | Entered on `RELEARN`. |
 | Watching ("working") | `watching` | Watching | Stop camera | "Watching for motion" (once on entry) | Sliders live. |
 | Motion → Event saved ("done") | `motion` | Motion | Stop camera | "Motion detected. Event saved." once per event, or "Motion detected." when the cooldown blocked the save | Pill is red with the word "Motion" and an icon (never color alone). Toast "Event saved". |
-| Paused | `paused` | Paused / Detection pauses while this tab is in the background. | none | "Paused" | Tab hidden. On return the machine goes through WarmingUp. |
+| Paused | `paused` | Paused / Detection pauses while this tab is in the background. Your camera stays on until you stop it. | none | "Paused" | Tab hidden. Camera tracks keep running (indicator stays on). On return the machine goes through WarmingUp. |
 | Stopped | `stopped` | Stopped / The camera is off. | Start camera | "Stopped" | Camera light off. |
 
 ### 1.2 Overlays and banners
@@ -87,7 +87,7 @@ Copy keys are in the deck (section 5). "Announce" is the single polite message s
 | DBBlocked (error banner) | The database upgrade or reset is blocked by another tab | Close other Motion Detector tabs / Another tab is using an older version of your event library. | Reload | Focus moves to Reload. Announce title and message. Saving and the library are disabled until reload. |
 | StorageFull (info banner) | Quota hit; the app pruned to 20 and kept running | Storage is full / Older events were removed to make room. | Review events (opens the library) | No focus move. Announce title and message. |
 | DetectorRestarted (info banner) | Watchdog restarted the worker, or the user chose Restart detector | The detector restarted / Everything is running again. | none | No focus move. Announce the title. Auto-dismiss after 3 s. |
-| Incognito (info banner) | The storage check says the window is private | Private window / Events will be deleted when you close this window. | none | Shown once per session, dismissible with Close. No announce (the banner is read in page order). |
+| Incognito (info banner) | A heuristic (storage-estimate or quota check) suggests a private window. It can be wrong, so the copy states no browser behaviour as fact | Private window / Events are kept only while this window is open. | none | Shown once per session, dismissible with Close. No announce (the banner is read in page order). |
 
 Only one error banner at a time. Priority: DBBlocked, then camera errors, then OpenCVFailed, then info banners. Info banners queue; they never replace an error.
 
@@ -132,7 +132,7 @@ The library is a `.sheet` (modal dialog) opened from the library button, with an
   2. On Delete, the card disappears and the detail closes (focus goes to the next card, or to the library heading if none).
   3. A toast "Event deleted" with **Undo** appears for **8 s**. The timer pauses while the toast is hovered or has focus. Announce: "Event deleted. Undo is available."
   4. Undo restores the same event in the same place; toast "Event restored".
-  5. Implementation hint: hide the card at once but call `deleteEvent` only when the toast ends, or on `pagehide`, so Undo is exact (same id, same order). If a new event is saved meanwhile, the 50 limit still counts the hidden one.
+  5. Implementation hint: hide the card at once but call `deleteEvent` only when the toast ends, or on `pagehide` (a pending delete is flushed when the page is hidden or closed, never dropped), so Undo is exact (same id, same order). If a new event is saved meanwhile, the 50 limit still counts the hidden one.
   6. The deck says 8 s, not the 5 s in the example, for WCAG 2.2.1 (timing): people using a screen reader or switch need longer.
 - **Download:** saves a JPEG through a temporary object URL (revoked right after). File names: `motion-2026-12-01-14-03-22-result.jpg` and `...-original.jpg`. The name is built from the time, not the custom name, so it is always valid. Toast "Download started" (visual; no announce, the browser reports it).
 
@@ -190,7 +190,7 @@ Everything lives in the **Detector status** sheet (the small "i" button on the c
 
 Opened by the "i" button. Title "Detector status". Rows (technical names allowed here):
 
-- OpenCV version and source (value: `4.13.0, this site` or `4.12.0, jsDelivr backup`)
+- OpenCV version and source (value: `4.12.0, this site` or `4.12.0, jsDelivr backup`)
 - Frames per second
 - Processing time (average and 95th percentile)
 - Last reply (seconds ago)
@@ -233,11 +233,13 @@ Sliders and mode toggle are usable before the camera starts (they only set value
 
 ## 4. Behavior details for implementers
 
+- **Error banner action:** the banner's action button (Try again, Reload) sends `RETRY` (or reloads). The main Start/Stop button is never relabelled to do this job.
+- **Live regions with dialogs:** a modal `<dialog>` makes everything outside it inert, so the page's `#status` is not heard while a sheet or alert is open. Each `<dialog>` therefore holds its own `role="status"` live region (present in its markup), and `announce()` routes to the topmost open dialog's region, or to `#status` when none is open. The one-message-per-tick rule applies per region.
 - **One status source of truth.** The `.status-pill` mirrors the machine state. `#status` receives text only through one function `announce(text)` that skips identical consecutive text and never sets two messages in the same tick.
 - **Toasts are visual** and not live regions. Anything a toast says that matters is also sent through `announce` (once).
 - **Banners** are not `role="alert"`. Their text is sent through `announce` when they appear. This avoids double reads.
 - **Order of messages in one tick:** if two events land together (for example `DETECTOR_RESTARTED` and `RELEARN`), announce only the later, more specific one ("Learning the scene again").
-- **Paused:** the pump stops while the tab is hidden. Open question for `camera-media-expert`: whether the camera tracks are released while Paused. The copy does not promise either. If tracks are released, Paused returns to Ready/Start camera instead of WarmingUp.
+- **Paused (decided):** the frame pump stops while the tab is hidden, but the camera tracks keep running, so the browser's camera indicator stays on. Tracks are released only on Stop or when the page is left (`pagehide`). The Paused copy says so. On return the machine goes through WarmingUp.
 - **Rename and the default name** are stored text, not recomputed: the default "Motion at HH:mm:ss" uses the local 24-hour time at save, and is saved into the event as `name`.
 
 ## 5. Copy deck (canonical)
@@ -260,7 +262,7 @@ The linter passes on this exact JSON (`node knowledge/ux-designer-apple-hig/exam
   },
   "states": {
     "LoadingOpenCV":    { "title": "Getting the detector ready",  "message": "This takes a few seconds the first time." },
-    "OpenCVFallback":   { "title": "Using a backup source",        "message": "The detector couldn't load from this site, so only its file is loading from a backup. Your video is never sent." },
+    "OpenCVFallback":   { "title": "Using a backup source",        "message": "The detector couldn't load from this site, so its file is loading from a backup source (jsDelivr). Your video is never sent." },
     "OpenCVFailed":     { "title": "The detector couldn't load",   "message": "Check your connection and try again.", "action": "Try again" },
     "Ready":            { "title": "Ready when you are",           "message": "Video stays on this device and is never uploaded.", "action": "Start camera" },
     "RequestingCamera": { "title": "Waiting for camera access",    "message": "Choose Allow in your browser's prompt." },
@@ -271,12 +273,12 @@ The linter passes on this exact JSON (`node knowledge/ux-designer-apple-hig/exam
     "Relearning":       { "title": "Learning the scene again",     "message": "Your change needs a fresh look. Alerts and saves resume in a few seconds." },
     "Watching":         { "title": "Watching" },
     "Motion":           { "title": "Motion" },
-    "Paused":           { "title": "Paused",                       "message": "Detection pauses while this tab is in the background." },
+    "Paused":           { "title": "Paused",                       "message": "Detection pauses while this tab is in the background. Your camera stays on until you stop it." },
     "Stopped":          { "title": "Stopped",                      "message": "The camera is off.", "action": "Start camera" },
     "DBBlocked":        { "title": "Close other Motion Detector tabs", "message": "Another tab is using an older version of your event library.", "action": "Reload" },
     "StorageFull":      { "title": "Storage is full",              "message": "Older events were removed to make room.", "action": "Review events" },
     "DetectorRestarted":{ "title": "The detector restarted",       "message": "Everything is running again." },
-    "Incognito":        { "title": "Private window",               "message": "Events will be deleted when you close this window." }
+    "Incognito":        { "title": "Private window",               "message": "Events are kept only while this window is open." }
   },
   "controls": {
     "start":   { "label": "Start camera" },
@@ -333,7 +335,7 @@ The linter passes on this exact JSON (`node knowledge/ux-designer-apple-hig/exam
   },
   "alerts": {
     "deleteEvent": { "title": "Delete this event?",              "message": "Its original and result images are removed from this device.", "actions": ["Cancel", "Delete"], "destructive": "Delete" },
-    "resetData":   { "title": "Delete all events and settings?", "message": "This removes every event and your settings from this device. This can't be undone.", "actions": ["Cancel", "Delete all"], "destructive": "Delete all" }
+    "resetData":   { "title": "Delete all events and settings?", "message": "This removes every event and your settings from this browser. Files you downloaded are not affected. This can't be undone.", "actions": ["Cancel", "Delete all"], "destructive": "Delete all" }
   },
   "help": {
     "cameraDenied": {
@@ -375,9 +377,9 @@ The linter passes on this exact JSON (`node knowledge/ux-designer-apple-hig/exam
     "privacy": {
       "title": "Your privacy",
       "message": "Video and snapshots never leave this device.",
-      "backup": "If the detector can't load from this site, its file is downloaded from the jsDelivr CDN. Your video is never sent."
+      "backup": "If the detector can't load from this site, its file is downloaded from the jsDelivr CDN. jsDelivr can see your IP address and browser type, as with any download. Your video is never sent."
     },
-    "incognito": "Private window: events will be deleted when you close it."
+    "incognito": "Private window: events are kept only while it is open."
   }
 }
 ```
@@ -392,7 +394,7 @@ Notes on the deck:
 ### 6.1 Landmarks and structure
 - `<header>` containing `<nav class="site-nav" aria-label="Main">`, one `<main>`, and the sheets as `<dialog>`s.
 - Detector page `<h1>` is "Motion Detector". Pages use `<h1>` then `<h2>`; sheets use `<h2>` as their title.
-- `lang` is set on `<html>`. The page `<title>` changes per page ("How it works - Motion Detector").
+- `lang` is set on `<html>`. The page `<title>` changes per page ("How it works · Motion Detector", with a middle dot; the detector page is just "Motion Detector").
 
 ### 6.2 Focus order (matches visual and DOM order)
 1. Skip link ("Skip to the camera")
@@ -453,9 +455,9 @@ Notes on the deck:
 - VoiceOver and NVDA smoke on Ready, an error banner, and the delete alert.
 - Check the copy deck is the only source of UI strings (no hard-coded duplicates).
 
-## 7. Contract and ownership notes (needs orchestrator decisions)
+## 7. Contract and ownership notes (resolved)
 
-These flows need three things the frozen contracts do not have yet. They are requests, not changes made here.
+These three requests were approved and are now in CLAUDE.md (original, result and thumb Blobs, `captureResult`, `renameEvent`). `RELEARN` is approved as UI-internal. Pill names follow the shell: `loading|ready|warming|watching|motion|paused|stopped|error`; the worker's `warming-up` maps to `warming`. The text below is kept for rationale.
 
 1. **Two images per event.** `saveMotionEvent(db, event, makeSnapshotBlob)` takes one blob. We need the **original** frame and the **result** (with boxes), plus a small thumbnail. Proposed: the event record holds `originalBlob`, `resultBlob`, `thumbBlob`, `name`, `motionPct`, `t`; `makeSnapshotBlob` becomes `makeSnapshots() -> {original, result, thumb}`. `camera.js` `captureSnapshot(video, boxes, srcW, srcH, opts)` needs a way to return the box-less original too (for example `captureSnapshots(...)` or a `{boxes:false}` option). Storage math: three images about 60 to 100 KB, 50 events, under 6 MB.
 2. **Rename.** `db.js` needs `renameEvent(db, id, name)` (or `updateEvent`). The `name` is stored at save time as "Motion at HH:mm:ss".

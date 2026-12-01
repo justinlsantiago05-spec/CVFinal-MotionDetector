@@ -1,7 +1,7 @@
 # How it works: final page copy and Resources outline
 
 > Owner: Wren. For `frontend-engineer`: render the "How it works" block as `public/how-it-works.html` inside `.page` (one `<h1>`, `<h2>` per section, no jargon in headings). Reviewers: `privacy-security-reviewer` (the Privacy section), Sable (layout).
-> Page title: "How it works - Motion Detector". Use the exact text between the markers.
+> Page title: "How it works · Motion Detector". Use the exact text between the markers.
 
 <!-- PAGE COPY START -->
 
@@ -27,17 +27,17 @@ The work also happens in a background worker, a separate helper that runs next t
 
 ## Where your events live
 
-Each event holds the original picture, the picture with boxes drawn on it, a time and a name you can change. They are stored in your browser's own database, called IndexedDB. It lives on this device, and it survives refreshing the page and closing the tab.
+Each event holds the original picture, the picture with boxes drawn on it, a time and a name you can change. They are stored in your browser's own database, called IndexedDB. It lives on this device, and it survives refreshing the page and closing the tab, unless your browser clears site data to free space.
 
-The app keeps the newest 50 events. When number 51 arrives, the oldest one is removed. You can delete any event yourself, and "Reset app data" in the Detector status sheet wipes every event and setting at once.
+The app keeps the newest 50 events. When number 51 arrives, the oldest one is removed. You can delete any event yourself, and "Reset app data" in the Detector status sheet wipes every event and setting from this browser at once. Files you downloaded are not affected.
 
 ## Your privacy
 
-Your video never leaves your device. There is no server that receives it, no account, and no analytics. The camera runs only after you press **Start camera**, and it has no microphone access. Your browser shows a camera indicator while it is on.
+Your video never leaves your device. There is no server that receives it, no account, and no analytics. The camera runs only after you press **Start camera**, and it has no microphone access. Your browser shows a camera indicator while it is on. The indicator stays on while this tab is in the background, and turns off when you press **Stop camera** or leave the page.
 
-One honest detail: the detector's engine file is large. It is normally served from this same site. If that fails, the page downloads the same engine file from jsDelivr, a public file host, as a backup. That download tells jsDelivr your IP address and browser type, as any web download does. Your video, pictures and events are never sent.
+One honest detail: the detector's engine file is large. It is normally served from this same site. If that fails, the page downloads a copy of the same engine version from jsDelivr, a public file host, as a backup. That download tells jsDelivr your IP address and browser type, as any web download does. Your video, pictures and events are never sent.
 
-Private windows are different: browsers delete stored events when the window closes.
+Private windows are different: your browser keeps events only while the window is open.
 
 <!-- PAGE COPY END -->
 
