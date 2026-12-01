@@ -22,22 +22,26 @@ DB name: "motion-detector"   version: 1
 └──────────────┴─────────────────────────────────┴──────────────────────────────────────────────┘
 ```
 
-**events** record:
+**events** record (implemented in `public/js/db.js`):
 ```js
 {
   id: 17,                         // auto
   timestamp: 1764547200123,       // Date.now()  (ms since epoch; display with toLocaleString)
-  motionPercent: 4.7,             // % of frame changed (countNonZero/(w·h)·100, or Σarea/(w·h)·100)
-  motionAreaPx: 3610,             // Σ contour areas at processing resolution
+  name: "Motion at 14:03:22",     // default is local time HH:MM:SS; user-renamable (renameEvent: trimmed, 1-60 chars)
+  motionPercent: 4.7,             // % of frame changed
+  motionAreaPx: 3610,             // sum of contour areas at processing resolution
   boxCount: 2,
   boxes: [{x, y, width, height}], // processing coords
   frameSize: { w: 320, h: 240 },  // to rescale boxes
   settings: { sensitivity: 50, minSizePct: 1 },   // what the sliders were at the time
-  snapshot: Blob,                 // image/jpeg, ~640px wide, quality 0.7  (~30–80 KB)
-  thumb: Blob                     // optional ~160px JPEG for the grid
+  original: Blob,                 // image/jpeg, the frame without boxes
+  result: Blob,                   // image/jpeg, ~640px wide, quality 0.7, with boxes drawn
+  thumb: Blob                     // image/jpeg, ~160px, used by the grid
 }
 ```
-**settings** records: `{ key: 'sensitivity', value: 50 }`, `{ key: 'minSizePct', value: 1 }`, `{ key: 'cooldownMs', value: 10000 }`, `{ key: 'lastEventAt', value: 1764547200123 }` (persists the cooldown across a refresh).
+(There is no `snapshot` field any more: `result` is the annotated snapshot. All fields beyond `id`, `timestamp`, `name` and the three Blobs are whatever the caller passes in `event`.)
+
+**settings** records: `{ key: 'sensitivity', value: 50 }`, `{ key: 'minSizePct', value: 1 }`, `{ key: 'cooldownMs', value: 10000 }`, `{ key: 'lastEventAt', value: 1764547200123 }` (persists the cooldown across a refresh). `getSettings` merges stored rows over the defaults `{sensitivity:50, minSizePct:1, mode:'running-average', cooldownMs:10000}`; `saveSettings(db, partial)` merges.
 
 **history** records (one per camera session): `{ id, startedAt, endedAt, eventCount, avgFps }`. Prune these too, e.g. keep the last 200.
 
@@ -49,40 +53,15 @@ From MDN "Using IndexedDB":
 - If another tab holds an older-version connection, "an `onblocked` event is fired until they are closed or reloaded".
 - Every connection must handle `versionchange`: "We must close the database … If you don't do this then the upgrade won't happen until the user closes the tab."
 
-```js
-const DB_NAME = 'motion-detector', DB_VERSION = 1;
+`openDB({ onBlocked, onVersionChange, onClose, timeoutMs = 8000 } = {})` (implemented in `db.js`):
+- All callbacks are optional, so the UI can show "Close other tabs".
+- `onupgradeneeded` creates the three stores, gated by `step(n) = old < n && n <= new`.
+- `onBlocked` is the open request's `blocked` event.
+- On `versionchange` the connection is closed, then `onVersionChange()` is called.
+- `onClose` is wired to `db.onclose` (for example, the DB was cleared in DevTools).
+- An 8 s timeout rejects with `DBOpenTimeout` (`err.name`). If the open succeeds late, that connection is closed so it can't leak and block later upgrades.
+- Verified in Chromium: a two-tab upgrade fires `versionchange` and the old connection closes, with no `blocked`. A stubborn connection fires `blocked`, and the open ends in `DBOpenTimeout`.
 
-export function openDB({ timeoutMs = 8000 } = {}) {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
-    const timer = setTimeout(() => reject(new Error('IndexedDB open timed out (blocked by another tab?)')), timeoutMs);
-
-    req.onupgradeneeded = (e) => {
-      const db = req.result;
-      const old = e.oldVersion;                        // 0 for a brand-new DB
-      // Gate each step on BOTH ends (verified: oldVersion-only gates break when an intermediate version is opened)
-      const step = (n) => old < n && n <= e.newVersion;
-      if (step(1)) {
-        const ev = db.createObjectStore('events', { keyPath: 'id', autoIncrement: true });
-        ev.createIndex('timestamp', 'timestamp', { unique: false });
-        db.createObjectStore('settings', { keyPath: 'key' });
-        const h = db.createObjectStore('history', { keyPath: 'id', autoIncrement: true });
-        h.createIndex('startedAt', 'startedAt', { unique: false });
-      }
-      // if (step(2)) { … future migrations, use req.transaction.objectStore(...) … }
-    };
-    req.onblocked = () => showBanner('Close other tabs of this app so the database can upgrade.');
-    req.onerror = () => { clearTimeout(timer); reject(req.error); };
-    req.onsuccess = () => {
-      clearTimeout(timer);
-      const db = req.result;
-      db.onversionchange = () => { db.close(); showBanner('App updated in another tab — please reload.'); };
-      db.onclose = () => showBanner('Database connection closed unexpectedly — reload.');  // e.g. cleared via DevTools
-      resolve(db);
-    };
-  });
-}
-```
 Migration rules: **never lower the version**, never edit a shipped `step(n)` block, and add `if (step(2))` blocks instead. Verified in `knowledge/indexeddb-expert/examples/01`.
 
 ## 4. Transactions — the rules that bite
@@ -104,57 +83,29 @@ const txDone = (tx) => new Promise((res, rej) => {
 
 ## 5. Saving an event with cooldown + "keep newest 50" in ONE transaction
 
-```js
-const MAX_EVENTS = 50;
+`saveMotionEvent(db, event, makeBlobs, {onQuotaPruned}?) -> id | null`:
+1. **Cooldown first.** `lastEventAt` and `cooldownMs` (default 10 000) are loaded once per connection from `settings`, then kept in memory. If `now - lastEventAt < cooldownMs`, return `null`.
+2. **Set `lastEventAt = now` immediately**, so two concurrent calls can't both save.
+3. `await makeBlobs()` gives `{original, result, thumb}`. This happens **before** any transaction. If it throws, or the write fails, `lastEventAt` is restored so the next motion can save.
+4. **One readwrite tx** over `['events','settings']`: `events.add(record)`, `settings.put({key:'lastEventAt'})`, `events.count()`, then delete the oldest by ascending primary key down to **50**.
+5. Resolve on `tx.oncomplete` with the new id. If `add` throws synchronously (for example `DataCloneError`), the tx is aborted and the error is rethrown. Nothing is written or pruned.
+6. **`QuotaExceededError`:** prune to **20** in its own tx, call `onQuotaPruned({keep:20})` so the UI can say "Storage is full, so older events were removed", then retry once. If it fails again the error is `StorageFullError`.
 
-export async function saveMotionEvent(db, eventWithoutBlob, makeSnapshotBlob) {
-  // 1) Cooldown check (in-memory fast path; persisted lastEventAt survives refresh)
-  const now = Date.now();
-  if (now - lastEventAt < cooldownMs) return null;
-  lastEventAt = now;                                  // set BEFORE the async work → no double-save race
-
-  // 2) Do all async non-IDB work FIRST
-  const snapshot = await makeSnapshotBlob();          // canvas.toBlob(..., 'image/jpeg', 0.7)
-
-  // 3) One readwrite transaction: add + persist cooldown + prune
-  const tx = db.transaction(['events', 'settings'], 'readwrite');
-  const events = tx.objectStore('events');
-  const addReq = events.add({ ...eventWithoutBlob, timestamp: now, snapshot });
-  tx.objectStore('settings').put({ key: 'lastEventAt', value: now });
-
-  const countReq = events.count();
-  countReq.onsuccess = () => {
-    let excess = countReq.result - MAX_EVENTS;
-    if (excess <= 0) return;
-    // oldest first: ascending primary key (autoIncrement ids are monotonic → oldest = smallest id)
-    events.openCursor().onsuccess = (e) => {
-      const cur = e.target.result;
-      if (cur && excess-- > 0) { cur.delete(); cur.continue(); }
-    };
-  };
-  await txDone(tx);
-  return addReq.result;                               // new id
-}
-```
 Notes:
-- Pruning by **primary key** (`openCursor()` on the store, ascending) is robust against clock changes. Pruning by the `timestamp` index works too: `events.index('timestamp').openCursor()`.
+- Pruning (and `listEvents`) by **primary key** (`openCursor()` on the store, ascending) is robust against clock changes. Pruning by the `timestamp` index works too: `events.index('timestamp').openCursor()`.
 - With exactly one add per transaction, `excess` is usually 1. The loop also cleans up if older versions left more than 50.
 - Doing add + prune in one transaction means a crash can never leave 51+ snapshots, and a failure rolls back both.
 - **Cooldown** sits *before* encoding the JPEG, so motion during cooldown costs nothing. Typical value is 5–30 s, exposed in settings. Also require motion to persist for N frames (doc 01 §5) so one flicker doesn't spend the cooldown.
-- **Storage math:** 50 × ~60 KB ≈ 3 MB (plus thumbnails ≈ 0.5 MB). This is tiny compared to quotas.
+- **Storage math:** each event holds `original` (about 60 KB at 640 px, q 0.7) + `result` (about 60 KB) + `thumb` (about 8 KB), so about 130 KB. 50 events ≈ 6.5 MB, and 20 events ≈ 2.6 MB after a quota prune. That is tiny compared to quotas.
 
 ## 6. Reading the library (newest first) and displaying Blobs
 
-```js
-export async function listEvents(db) {
-  const tx = db.transaction('events', 'readonly');
-  const all = await new Promise((res, rej) => {
-    const r = tx.objectStore('events').getAll(); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
-  });
-  return all.reverse();                                // ids ascending → newest first
-}
-// For only N newest without loading all: store.openCursor(null, 'prev') and stop after N.
-```
+`listEvents(db, {limit = 50})` opens a `'prev'` cursor on the primary key and stops after `limit`, so it is newest first and never loads everything. `getEvent`, `deleteEvent` and `clearEvents` are single-store transactions.
+
+`renameEvent(db, id, name)` trims the name, rejects an empty one with `RangeError`, caps it at 60 characters, and returns the updated record. It rejects if the id doesn't exist.
+
+`startSession(db) -> id` adds `{startedAt, endedAt:null, eventCount:0, avgFps:0}` and keeps the last 200 rows. `endSession(db, id, {eventCount, avgFps})` merges the stats and sets `endedAt`.
+
 Display with `img.src = URL.createObjectURL(event.thumb ?? event.snapshot)`. **Call `URL.revokeObjectURL(url)`** when the card is removed or the list re-renders. Otherwise every re-render leaks the image memory.
 
 Delete one: `db.transaction('events','readwrite').objectStore('events').delete(id)`. Clear all: `.clear()`.
@@ -176,21 +127,11 @@ Export (optional): offer a download of the JPEG via an `<a download>` link to th
 - Default is **best-effort**: under storage pressure the browser evicts whole origins, **least-recently-used first**. The 50-event cap keeps us tiny, so eviction is unlikely but possible.
 - `navigator.storage.persist()` requests persistent storage. Firefox prompts; Chrome and Safari decide silently based on engagement. Persisted origins are skipped by eviction. Optional: call it after the first saved event.
 - `navigator.storage.estimate()` returns `{ usage, quota }`. Show "Storage used: 3.1 MB" in the UI.
-- Over quota, writes fail with **`QuotaExceededError`**, which surfaces as `tx.onabort` / `tx.error`. On that, prune harder (e.g. keep 20) and inform the user.
+- Over quota, writes fail with **`QuotaExceededError`**, which surfaces as `tx.onabort` / `tx.error`. `saveMotionEvent` then prunes to 20, retries once, and calls `onQuotaPruned` (see §5). `estimateStorage()` returns `{usage, quota}` or `null` if unsupported.
 
 ## 9. App-level "Reset data" button
 
-```js
-async function resetAllData(db) {
-  db.close();                                          // our own open connection would block the delete!
-  await new Promise((res, rej) => {
-    const r = indexedDB.deleteDatabase('motion-detector');
-    r.onsuccess = res; r.onerror = () => rej(r.error);
-    r.onblocked = () => showBanner('Close other tabs of this app to finish resetting.');
-  });
-  location.reload();
-}
-```
+`resetAllData(db)` closes our connection, then calls `deleteDatabase`. It resolves `'deleted'`, or `'blocked'` if another tab still holds a connection. In that case the delete stays queued and completes when the other tab closes. Show "Close other tabs to finish resetting." The caller reloads the page after `'deleted'`. Verified: `indexedDB.databases()` no longer lists `motion-detector`.
 
 ## Sources
 - MDN IndexedDB API: https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API
