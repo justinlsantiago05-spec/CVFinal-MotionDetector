@@ -17,7 +17,7 @@ Source: `docs/expert-roster.md` §3 and §4. The project rules are in `CLAUDE.md
 
 - `lastEventAt` persists, so the cooldown survives a refresh.
 - Storage math: 50 × ~60 KB ≈ 3 MB. Show `navigator.storage.estimate()` in the health panel. Optionally call `navigator.storage.persist()` after the first save.
-- Quota error → prune to 20, tell the user, keep running.
+- Quota error → prune to 20, report it through the optional 4th argument `saveMotionEvent(db, event, makeBlobs, {onQuotaPruned})`, keep running. If it still cannot save, throw `StorageFullError`.
 - `history`: one row per camera session; prune to 200.
 - **Reset all data**: `db.close()` → `indexedDB.deleteDatabase('motion-detector')` (handle `onblocked`) → reload.
 - UX (Wren): show "Keeps the latest 50 events" and the cooldown in plain words. Privacy (SEC): data never leaves the device, and deletion is real.

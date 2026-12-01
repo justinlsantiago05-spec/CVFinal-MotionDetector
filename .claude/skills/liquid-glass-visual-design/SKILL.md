@@ -20,7 +20,7 @@ Source: `docs/expert-roster.md` §3 and §4. The project rules are in `CLAUDE.md
 ## Screens to spec
 1. Camera view: video, box overlay, floating status pill ("Watching · 12 fps"), and a bottom glass control bar (Start/Stop, Sensitivity, Min size).
 2. Event library: glass sheet with a thumbnail grid, timestamp, motion % chip, and an empty state.
-3. Event detail: full snapshot, boxes, metadata, Download/Delete.
+3. Event detail: original and result (boxes) images, rename, metadata, Download/Delete.
 4. Onboarding/permission card, error banners, health panel (from Wren's flows).
 
 ## Deliverables

@@ -3,7 +3,7 @@
 A private, browser-only "Ring camera":
 1. The user turns on their webcam.
 2. **OpenCV.js** (OpenCV compiled to **WebAssembly**, running in a **Web Worker**) compares each frame to the background, cleans up noise, and draws boxes around moving objects using contours.
-3. When motion is big enough, it saves a **motion event** (JPEG snapshot, timestamp, motion size) to an **IndexedDB** event library that survives refreshes.
+3. When motion is big enough, it saves a **motion event** (original + boxed-result JPEGs, thumbnail, timestamp, motion size) to an **IndexedDB** event library that survives refreshes.
 4. Sliders: **Sensitivity** and **Minimum size**.
 5. A **cooldown** limits how often events are saved, and only the **newest 50** are kept.
 
@@ -125,8 +125,8 @@ Each agent's model (`model:` field), first name and personality are listed in `d
   - If there is no `ready` within 45 s, the main thread recreates the worker with `?opencv=cdn`.
 
 **`db.js` exports** (ES module)
-- `openDB()`
-- `saveMotionEvent(db, event, makeBlobs) → id | null` (null = within cooldown). `makeBlobs()` resolves `{original, result, thumb}` and is awaited **before** the transaction.
+- `openDB({onBlocked, onVersionChange, onClose, timeoutMs}?)` (all optional; rejects with `DBOpenTimeout`)
+- `saveMotionEvent(db, event, makeBlobs) → id | null` (null = within cooldown). `makeBlobs()` resolves `{original, result, thumb}` and is awaited **before** the transaction. Optional 4th arg `{onQuotaPruned}`; throws `StorageFullError` if quota still fails.
 - Event record: `{id, timestamp, name, motionPercent, motionAreaPx, boxCount, boxes, frameSize:{w,h}, settings:{sensitivity,minSizePct,mode}, original: Blob (JPEG frame), result: Blob (JPEG frame with boxes drawn), thumb: Blob}`. Default `name` is like "Motion at 14:03:22"; the user can rename it.
 - `renameEvent(db, id, name)`
 - `listEvents(db, {limit}) → newest first`
