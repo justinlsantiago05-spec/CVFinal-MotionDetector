@@ -32,7 +32,7 @@ a { color: var(--accent); }
 .control-bar .btn, .sheet .btn, .banner .btn, .toast .btn { -webkit-backdrop-filter: none; backdrop-filter: none; }
 
 /* ---------- site navigation ---------- */
-header { position: sticky; top: 0; z-index: 20; padding-top: env(safe-area-inset-top); background: var(--page-bg); }
+body > header { position: sticky; top: 0; z-index: 20; padding-top: env(safe-area-inset-top); background: var(--page-bg); }
 .site-nav {
   display: flex; align-items: center; gap: var(--space-1);
   height: var(--nav-h); margin: 0 var(--space-3); padding: var(--space-2) var(--space-3);
@@ -51,7 +51,7 @@ header { position: sticky; top: 0; z-index: 20; padding-top: env(safe-area-inset
   position: relative; overflow: hidden;
   height: calc(100vh - var(--nav-h) - env(safe-area-inset-top));
   height: calc(100dvh - var(--nav-h) - env(safe-area-inset-top));
-  --bar-h: 236px;   /* approximate control-bar height; the toast sits above it (frontend may set this from a ResizeObserver) */
+  --bar-h: 256px;   /* approximate control-bar height; the toast sits above it (frontend may set this from a ResizeObserver) */
 }
 .stage { position: absolute; inset: 0; background: var(--stage-bg); overflow: hidden; }
 #video, #overlay {
@@ -112,7 +112,7 @@ header { position: sticky; top: 0; z-index: 20; padding-top: env(safe-area-inset
   .control-bar > .segmented { grid-column: 4; }
   .control-bar > #library-btn { grid-column: 5; }
   .control-bar > #health-btn { grid-column: 6; }
-  .app { --bar-h: 120px; }
+  .app { --bar-h: 136px; }
 }
 
 /* ---------- buttons ---------- */
@@ -137,26 +137,25 @@ header { position: sticky; top: 0; z-index: 20; padding-top: env(safe-area-inset
 
 /* ---------- sliders ---------- */
 .slider { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-2); align-items: baseline; min-width: 0; }
-.slider label { font-size: var(--text-footnote); font-weight: var(--weight-semibold); color: var(--text-2); }
-.slider output { font-size: var(--text-footnote); font-variant-numeric: tabular-nums; color: var(--text-1); text-align: end; }
-.slider input[type="range"] { grid-column: 1 / -1; width: 100%; min-height: var(--target-min); margin: 0; accent-color: var(--accent); background: transparent; cursor: pointer; }
+.slider label { grid-column: 1 / -1; grid-row: 1; font-size: var(--text-footnote); font-weight: var(--weight-semibold); color: var(--text-2); }
+.slider output { grid-column: 1 / -1; grid-row: 2; font-size: var(--text-footnote); font-variant-numeric: tabular-nums; color: var(--text-1); text-align: start; }   /* value sits under the label: "1.0 % of frame" does not fit beside it in a 142 px column */
+.slider input[type="range"] { grid-column: 1 / -1; grid-row: 3; width: 100%; min-height: var(--target-min); margin: 0; accent-color: var(--accent); background: transparent; cursor: pointer; }
 .slider small { display: none; }   /* hints stay in the DOM for aria-describedby; the bar stays compact (they are shown in sheets/prose) */
 .control-bar .slider small {
   display: block; position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
 }
 
 /* ---------- segmented control (radio group) ---------- */
-.segmented { position: relative; display: flex; gap: var(--space-1); min-width: 0; margin: 0; padding: var(--space-1); border: 0; border-radius: var(--radius-control); background: var(--fill-subtle); }
+.segmented { position: relative; display: flex; gap: var(--space-1); min-width: 0; margin: 0; padding: 2px; border: 0; border-radius: var(--radius-control); background: var(--fill-subtle); }
 .segmented legend { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .segmented input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
 .segmented input + label {
-  flex: 1 1 0; display: flex; align-items: center; justify-content: center; min-height: calc(var(--target-min) - var(--space-2)); padding: 0 var(--space-4);
+  flex: 1 1 0; display: flex; align-items: center; justify-content: center; min-height: var(--target-min); padding: 0 var(--space-4);
   border-radius: var(--radius-control); font-size: var(--text-callout); font-weight: var(--weight-semibold); color: var(--text-2); cursor: pointer; white-space: nowrap;
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 .segmented input:checked + label { background: var(--segment-selected); color: var(--text-1); box-shadow: 0 1px 3px var(--hairline-strong), inset 0 0 0 1px var(--hairline); }
 .segmented input:focus-visible + label { outline: 3px solid var(--focus); outline-offset: 2px; }
-.segmented { min-height: var(--target-min); }
 
 /* ---------- badge + cooldown ring (inside the Library button) ---------- */
 .badge {
