@@ -2,7 +2,7 @@
  *
  * Owners:
  *   - Load/ready, Mat lifecycle, messaging (everything outside the PIPELINE block): webassembly-expert (Kai)
- *   - The block between `// === PIPELINE (opencv-js-expert) ===` and `// === END PIPELINE ===`: opencv-js-expert (Iris)
+ *   - The PIPELINE block near the end of this file (between its start and end marker lines): opencv-js-expert (Iris)
  *
  * Create it with   new Worker('/js/cv-worker.js')              → loads A (self-hosted), falls back to B (CDN)
  *                  new Worker('/js/cv-worker.js?opencv=cdn')   → forces B (used by the main thread after a 45 s load timeout)

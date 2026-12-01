@@ -2,7 +2,15 @@
 // Each dialog remembers its opener and returns focus there on close (close(), Esc, or form dismissal).
 import { registerDialog, unregisterDialog } from './announce.js';
 
-const openers = new Map();   // dialog -> opener element
+const openers = new Map();
+
+// A modal dialog makes everything outside it inert, so the toast region (Undo!) moves into the topmost open dialog and back.
+function homeToasts() {
+  const host = document.getElementById('toasts');
+  const top = [...document.querySelectorAll('dialog[open]')].pop();
+  const target = top ?? document.querySelector('main');
+  if (host && host.parentElement !== target) target.append(host);
+}   // dialog -> opener element
 
 export function openDialog(id, opener = document.activeElement) {
   const dialog = document.getElementById(id);
@@ -10,12 +18,14 @@ export function openDialog(id, opener = document.activeElement) {
   openers.set(dialog, opener);
   registerDialog(dialog);
   dialog.showModal();
+  homeToasts();
   return dialog;
 }
 export const closeDialog = (id) => document.getElementById(id)?.close();
 
 function onClosed(dialog) {
   unregisterDialog(dialog);
+  homeToasts();
   const opener = openers.get(dialog); openers.delete(dialog);
   if (opener && opener.isConnected && !opener.closest('[inert]') && !opener.disabled && !opener.hidden) opener.focus();
   else document.getElementById('start-stop')?.focus();

@@ -107,7 +107,7 @@ export function createLibrary(source) {
     const v = $('rename-input').value.trim();
     if (!v) { const er = $('rename-error'); er.textContent = COPY.event.rename.emptyError; er.hidden = false; $('rename-input').focus(); return; }
     await source.rename(current.id, v); current.name = v;
-    $('detail-name').textContent = v; $('detail-title').textContent = v; showView($('view-original').checked ? 'original' : 'result');
+    $('detail-name').textContent = v; showView($('view-original').checked ? 'original' : 'result');
     render(); endRename();
     announce(fmt(COPY.event.rename.done, { name: v })); showToast(fmt(COPY.event.rename.done, { name: v }));
   });

@@ -2,7 +2,7 @@
 // Rule: the state machine is the single source of UI state; render() is the only place state becomes DOM.
 import { DEFAULT_SETTINGS, COOLDOWN_MS, MAX_EVENTS } from './ui/config.js';
 import { COPY, fmt } from './ui/copy.js';
-import { createStateMachine, PILL, CAMERA_ERRORS, RUNNING, copyKey } from './ui/state-machine.js';
+import { createStateMachine, PILL, CAMERA_ERRORS, ERROR_STATES, RUNNING, copyKey } from './ui/state-machine.js';
 import { announce } from './ui/announce.js';
 import { initDialogs, openDialog } from './ui/dialogs.js';
 import { bindSlider, createPersister } from './ui/sliders.js';
@@ -65,21 +65,29 @@ function render(state, prev, event) {
   pill.dataset.state = PILL[state];
   $('status-text').textContent = c.title;
   const running = RUNNING.includes(state);
-  const isError = state === 'OpenCVFailed' || CAMERA_ERRORS.includes(state);
+  const isError = ERROR_STATES.includes(state);
+  $('overlay').classList.toggle('is-warming', state === 'WarmingUp');   // boxes drawn dimmed while learning (Sable styles .is-warming)
 
   // Ready card: one primary action. The bar's Start/Stop hides while it shows.
   $('ready-card').hidden = state !== 'Ready';
   startStop.hidden = state === 'Ready';
   startStop.textContent = running ? COPY.controls.stop.label : COPY.controls.start.label;
-  startStop.disabled = ['LoadingOpenCV', 'RequestingCamera', 'OpenCVFailed'].includes(state);
+  startStop.disabled = ['LoadingOpenCV', 'RequestingCamera', 'OpenCVFailed', 'InsecureContext'].includes(state);
 
   // Errors: banner with the action, focus moves to it only when the user's own press caused it.
   clearError();
   if (isError) {
-    showError({ title: c.title, message: c.message, action: c.action, onAction: () => { userStarted = true; machine.send('RETRY'); },
+    showError({ title: c.title, message: c.message, action: c.action, onAction: () => errorAction(state),
                 help: state === 'CameraDenied' ? COPY.help.cameraDenied : undefined },
-              { focus: userStarted && prev === 'RequestingCamera' });
+              { focus: state === 'OpenCVFailed' || (userStarted && prev === 'RequestingCamera') });
     setStatusDetail('');
+  } else if (event === 'CAMERA_LOST') {                                  // Stopped + the CameraLost banner (Try again sends START)
+    const l = COPY.states.CameraLost;
+    showError({ title: l.title, message: l.message, action: l.action, onAction: () => { userStarted = true; machine.send('START'); } }, { focus: false });
+    setStatusDetail('');
+  } else if (state === 'RequestingCamera') {
+    setStatusDetail(c.message, { link: c.action, onLink: cancelRequest });   // quiet Cancel: back to Ready, no banner
+    if (userStarted) document.querySelector('#status-detail .link-btn')?.focus();   // the pressed button just went away; keep focus on the page
   } else {
     flushInfo();
     let msg = c.message ?? '';
@@ -91,7 +99,8 @@ function render(state, prev, event) {
   if (!['RequestingCamera', ...CAMERA_ERRORS].includes(state) && state !== 'LoadingOpenCV') userStarted = false;
 
   // One announcement per state change (never per frame). Errors announce title + message inside showError().
-  if (!isError && state !== 'Motion' && !(state === 'Watching' && prev === 'Motion')) announce(COPY.announce[key]);
+  if (event === 'CAMERA_LOST') { /* announced with the banner (title + message) */ }
+  else if (!isError && state !== 'Motion' && !(state === 'Watching' && prev === 'Motion')) announce(COPY.announce[key]);
 
   if (prev === 'Ready' && !isError && document.activeElement === document.body) startStop.focus();
 }
@@ -102,6 +111,7 @@ let timer = 0;
 const later = (fn, ms) => { clearTimeout(timer); timer = setTimeout(fn, ms); };
 function enter(state) {
   clearTimeout(timer);
+  // TODO(Phase 4): detector.onReady is ignored unless the state is LoadingOpenCV; onRestart(count, reason) -> DetectorRestarted banner + RELEARN.
   // TODO(Phase 4): LoadingOpenCV -> create the detector (camera.js createDetector); onReady -> OPENCV_READY; fatal load error -> OPENCV_FAILED.
   if (state === 'LoadingOpenCV') {
     if (simulate === 'fallback') { setStatusDetail(COPY.states.OpenCVFallback.message, { link: COPY.controls.privacy.label, onLink: openPrivacy }); announce(COPY.announce.OpenCVFallback); }
@@ -109,16 +119,24 @@ function enter(state) {
   }
   // TODO(Phase 4): RequestingCamera -> startCamera(video); map NotAllowedError/NotReadableError/NotFoundError to CAMERA_DENIED/BUSY/NO_CAMERA.
   if (state === 'RequestingCamera') later(() => {
-    const e = { 'camera-denied': 'CAMERA_DENIED', 'camera-busy': 'CAMERA_BUSY', 'no-camera': 'NO_CAMERA' }[simulate];
+    const e = { 'camera-denied': 'CAMERA_DENIED', 'camera-busy': 'CAMERA_BUSY', 'no-camera': 'NO_CAMERA', 'camera-unavailable': 'CAMERA_UNAVAILABLE' }[simulate];
     if (e && !cameraFailedOnce) { cameraFailedOnce = true; machine.send(e); } else machine.send('CAMERA_OK');
   }, 400);
   // TODO(Phase 4): WarmingUp ends when the worker reports state 'watching' (not a timer).
-  if (state === 'WarmingUp') later(() => { machine.send('WARM'); if (simulate === 'motion') later(() => { machine.send('MOTION'); onMotionResult(true); }, 600); }, 1200);
+  if (state === 'WarmingUp') later(() => { machine.send('WARM'); if (simulate === 'camera-lost') later(() => machine.send('CAMERA_LOST'), 400); if (simulate === 'motion') later(() => { machine.send('MOTION'); onMotionResult(true); }, 600); }, 1200);
 }
 let loadFailedOnce = false, cameraFailedOnce = false;
 
+let abortRequest = null;   // TODO(Phase 4): AbortController passed to startCamera(video, constraints, {signal, onEnded})
+function cancelRequest() { abortRequest?.abort(); userStarted = false; machine.send('CANCEL'); }
+function errorAction(state) {
+  if (state === 'InsecureContext') { location.reload(); return; }
+  userStarted = true;
+  machine.send('RETRY');   // OpenCVFailed: TODO(Phase 4) detector.retryLoad() (no restart banner); camera errors: START again
+}
 function startPressed() {
   userStarted = true;
+  if (machine.state === 'Ready' && (!isSecureContext || simulate === 'insecure')) { machine.send('INSECURE'); return; }   // checked before startCamera
   if (['Ready', 'Stopped'].includes(machine.state)) machine.send('START');
   else if (CAMERA_ERRORS.includes(machine.state)) machine.send('RETRY');
   else if (RUNNING.includes(machine.state)) { userStarted = false; machine.send('STOP'); }   // TODO(Phase 4): detector.stop(); stopCamera(stream)

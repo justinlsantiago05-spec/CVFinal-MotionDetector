@@ -3,8 +3,10 @@
 export const TRANSITIONS = {
   LoadingOpenCV:    { OPENCV_READY: 'Ready', OPENCV_FAILED: 'OpenCVFailed' },
   OpenCVFailed:     { RETRY: 'LoadingOpenCV' },
-  Ready:            { START: 'RequestingCamera' },
-  RequestingCamera: { CAMERA_OK: 'WarmingUp', CAMERA_DENIED: 'CameraDenied', CAMERA_BUSY: 'CameraBusy', NO_CAMERA: 'NoCamera' },
+  Ready:            { START: 'RequestingCamera', INSECURE: 'InsecureContext' },
+  InsecureContext:  {},   // action is Reload (location.reload()); no transition
+  RequestingCamera: { CAMERA_OK: 'WarmingUp', CAMERA_DENIED: 'CameraDenied', CAMERA_BUSY: 'CameraBusy', NO_CAMERA: 'NoCamera', CAMERA_UNAVAILABLE: 'CameraUnavailable', CANCEL: 'Ready' },
+  CameraUnavailable:{ RETRY: 'RequestingCamera' },
   CameraDenied:     { RETRY: 'RequestingCamera' },
   CameraBusy:       { RETRY: 'RequestingCamera' },
   NoCamera:         { RETRY: 'RequestingCamera' },
@@ -14,7 +16,11 @@ export const TRANSITIONS = {
   Paused:           { VISIBLE: 'WarmingUp', STOP: 'Stopped' },
   Stopped:          { START: 'RequestingCamera' },
 };
-const GLOBAL = { DETECTOR_RESTARTED: (s) => s, RESET_DATA: () => 'LoadingOpenCV' };
+const CAN_LOSE_CAMERA = ['RequestingCamera', 'WarmingUp', 'Watching', 'Motion', 'Paused'];
+const GLOBAL = {
+  DETECTOR_RESTARTED: (s) => s, RESET_DATA: () => 'LoadingOpenCV',
+  CAMERA_LOST: (s) => (CAN_LOSE_CAMERA.includes(s) ? 'Stopped' : null),   // track ended mid-session: Stopped + CameraLost banner
+};
 
 /** @param {string} initial @param {(next:string, prev:string, event:string)=>void} onChange */
 export function createStateMachine(initial = 'LoadingOpenCV', onChange = () => {}) {
@@ -34,10 +40,11 @@ export function createStateMachine(initial = 'LoadingOpenCV', onChange = () => {
 /** Pill data-state per machine state (Sable's vocabulary). Text comes from copy.js. */
 export const PILL = {
   LoadingOpenCV: 'loading', OpenCVFailed: 'error', Ready: 'ready', RequestingCamera: 'loading',
-  CameraDenied: 'error', CameraBusy: 'error', NoCamera: 'error', WarmingUp: 'warming', Watching: 'watching',
+  CameraDenied: 'error', CameraBusy: 'error', NoCamera: 'error', CameraUnavailable: 'error', InsecureContext: 'error', WarmingUp: 'warming', Watching: 'watching',
   Motion: 'motion', Paused: 'paused', Stopped: 'stopped',
 };
-export const CAMERA_ERRORS = ['CameraDenied', 'CameraBusy', 'NoCamera'];
+export const CAMERA_ERRORS = ['CameraDenied', 'CameraBusy', 'NoCamera', 'CameraUnavailable'];   // Try again -> RETRY
+export const ERROR_STATES = ['OpenCVFailed', 'InsecureContext', ...CAMERA_ERRORS];
 export const RUNNING = ['WarmingUp', 'Watching', 'Motion', 'Paused'];
 
 /** Which copy-deck key a state renders: a RELEARN into WarmingUp shows "Learning the scene again". */

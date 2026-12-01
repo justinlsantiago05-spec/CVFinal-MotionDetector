@@ -34,7 +34,8 @@ export const COPY = {
     },
     "RequestingCamera": {
       "title": "Waiting for camera access",
-      "message": "Choose Allow in your browser's prompt."
+      "message": "Choose Allow in your browser's prompt.",
+      "action": "Cancel"
     },
     "CameraDenied": {
       "title": "Camera access is off",
@@ -49,6 +50,21 @@ export const COPY = {
     "NoCamera": {
       "title": "No camera found",
       "message": "Connect a camera, then try again.",
+      "action": "Try again"
+    },
+    "CameraUnavailable": {
+      "title": "The camera can't start",
+      "message": "Something stopped it. Close other apps that use the camera, then try again.",
+      "action": "Try again"
+    },
+    "InsecureContext": {
+      "title": "This page isn't secure",
+      "message": "The camera needs a secure connection (HTTPS). Open this site with https://, then reload.",
+      "action": "Reload"
+    },
+    "CameraLost": {
+      "title": "The camera disconnected",
+      "message": "It stopped sending video. Check the connection, then try again.",
       "action": "Try again"
     },
     "WarmingUp": {
