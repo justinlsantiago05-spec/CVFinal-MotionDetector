@@ -84,6 +84,11 @@ export const COPY = {
       "message": "Older events were removed to make room.",
       "action": "Review events"
     },
+    "ResetBlocked": {
+      "title": "Close other tabs to finish resetting",
+      "message": "Your data is deleted as soon as the other Motion Detector tabs close.",
+      "action": "Try again"
+    },
     "DetectorRestarted": {
       "title": "The detector restarted",
       "message": "Everything is running again."
@@ -101,7 +106,8 @@ export const COPY = {
       "label": "Stop camera"
     },
     "library": {
-      "label": "Event library"
+      "label": "Library",
+      "aria": "Event library, {n} events"
     },
     "details": {
       "label": "Detector status"
@@ -207,7 +213,7 @@ export const COPY = {
   "alerts": {
     "deleteEvent": {
       "title": "Delete this event?",
-      "message": "Its original and result images are removed from this device.",
+      "message": "Its original and result images are removed from this browser.",
       "actions": [
         "Cancel",
         "Delete"
@@ -259,6 +265,7 @@ export const COPY = {
     }
   },
   "announce": {
+    "ResetBlocked": "Close other tabs to finish resetting",
     "LoadingOpenCV": "Getting the detector ready",
     "OpenCVFallback": "Using a backup source",
     "Ready": "Ready. Start camera when you are.",
@@ -297,6 +304,7 @@ export const COPY = {
     "privacy": {
       "title": "Your privacy",
       "message": "Video and snapshots never leave this device.",
+      "stored": "Each event saves the original snapshot, a copy with boxes, and a small thumbnail, only in this browser.",
       "backup": "If the detector can't load from this site, its file is downloaded from the jsDelivr CDN. jsDelivr can see your IP address and browser type, as with any download. Your video is never sent."
     },
     "incognito": "Private window: events are kept only while it is open."

@@ -27,14 +27,22 @@
       <canvas id="overlay" width="320" height="240" aria-hidden="true"></canvas>
       <div class="status-pill" data-state="loading"><span id="status-text" data-copy="states.LoadingOpenCV.title"></span></div>
       <!-- Banners are built by ui/banners.js: .banner[data-kind=error|info] > .banner-text(.banner-title) + .banner-action. Never role="alert". -->
-      <div class="banner-region" id="banners"></div>
+      <div class="banner-region" id="banners">
+        <p class="status-detail glass" id="status-detail" hidden></p>
+      </div>
+      <div class="stage-card glass" id="ready-card" hidden>
+        <h2 data-copy="states.Ready.title"></h2>
+        <p data-copy="states.Ready.message"></p>
+        <button type="button" class="btn btn-primary" id="ready-start" data-copy="controls.start.label"></button>
+        <button type="button" class="link-btn" id="ready-privacy" data-copy="controls.privacy.label"></button>
+      </div>
     </section>
 
     <section class="control-bar glass" aria-label="Controls">
       <button type="button" id="start-stop" class="btn btn-primary" disabled data-copy="controls.start.label"></button>
 
       <button type="button" id="library-btn" class="btn btn-secondary" data-open-dialog="library" aria-haspopup="dialog" aria-label="Event library, 0 events">
-        <span data-copy="controls.library.label"></span>
+        <span id="library-label" data-copy="controls.library.label"></span>
         <span class="badge" id="library-badge" aria-hidden="true">0</span>
         <span class="cooldown-ring" id="cooldown-ring" aria-hidden="true" data-state="idle"></span>
       </button>
@@ -55,16 +63,14 @@
         <label for="sensitivity" data-copy="sliders.sensitivity.label"></label>
         <input id="sensitivity" type="range" min="1" max="100" step="1" value="50" aria-describedby="sensitivity-hint">
         <output id="sensitivity-out" for="sensitivity">50</output>
-        <span class="slider-ends" aria-hidden="true"><span data-copy="sliders.sensitivity.min"></span> <span data-copy="sliders.sensitivity.max"></span></span>
-        <small id="sensitivity-hint" data-copy="sliders.sensitivity.help"></small>
+        <small id="sensitivity-hint"><span class="hint-help" data-copy="sliders.sensitivity.help"></span> <span class="hint-ends" data-ends="sensitivity"></span></small>
       </div>
 
       <div class="slider">
         <label for="minSize" data-copy="sliders.minSize.label"></label>
         <input id="minSize" type="range" min="0.1" max="10" step="0.1" value="1" aria-describedby="minSize-hint">
         <output id="minSize-out" for="minSize">1.0 % of frame</output>
-        <span class="slider-ends" aria-hidden="true"><span data-copy="sliders.minSize.min"></span> <span data-copy="sliders.minSize.max"></span></span>
-        <small id="minSize-hint" data-copy="sliders.minSize.help"></small>
+        <small id="minSize-hint"><span class="hint-help" data-copy="sliders.minSize.help"></span> <span class="hint-ends" data-ends="minSize"></span></small>
       </div>
     </section>
 
@@ -75,56 +81,55 @@
   <!-- Dialogs: native <dialog> + showModal(). Each has its own polite live region so announcements are heard while it is open. -->
   <dialog class="sheet glass" id="library" aria-labelledby="library-title">
     <header class="sheet-header">
-      <h2 id="library-title" data-copy="controls.library.label"></h2>
+      <button type="button" class="btn btn-secondary" id="detail-back" hidden>Back</button>
+      <h2 id="library-title" tabindex="-1" data-copy="library.title"></h2>
       <button type="button" class="btn btn-secondary" data-close-dialog data-copy="controls.close.label"></button>
     </header>
-    <p class="sheet-note" id="library-count">0 of 50 events</p>
-    <p class="sheet-note" data-copy="library.limit.message"></p>
-    <p class="sheet-note" id="cooldown-text" hidden></p>
-    <div class="empty-state" id="library-empty">
-      <p><strong data-copy="library.empty.title"></strong></p>
-      <p data-copy="library.empty.message"></p>
-      <button type="button" class="btn btn-primary" id="library-empty-start" data-copy="controls.start.label"></button>
-    </div>
-    <ul class="event-grid" id="event-grid"></ul>
-    <div class="visually-hidden dialog-status" role="status" aria-live="polite" aria-atomic="true"></div>
-  </dialog>
 
-  <dialog class="sheet glass" id="event-detail" aria-labelledby="detail-title">
-    <header class="sheet-header">
-      <h2 id="detail-title">Event</h2>
-      <button type="button" class="btn btn-secondary" data-close-dialog data-copy="controls.close.label"></button>
-    </header>
-    <div id="name-view">
-      <p id="detail-name"></p>
-      <button type="button" class="btn btn-secondary" id="rename-btn" data-copy="event.rename.label"></button>
-    </div>
-    <form id="rename-form" hidden novalidate>
-      <label for="rename-input" data-copy="event.rename.fieldLabel"></label>
-      <input id="rename-input" type="text" maxlength="60" autocomplete="off" aria-describedby="rename-hint rename-error">
-      <p class="sheet-note" id="rename-hint" data-copy="event.rename.hint"></p>
-      <p class="sheet-note" id="rename-error" hidden></p>
-      <div class="sheet-actions">
-        <button type="button" class="btn btn-secondary" id="rename-cancel" data-copy="event.rename.cancel"></button>
-        <button type="submit" class="btn btn-primary" data-copy="event.rename.save"></button>
+    <div id="library-list">
+      <p class="sheet-note" id="library-count"></p>
+      <p class="sheet-note" data-copy="library.limit.message"></p>
+      <p class="sheet-note" id="cooldown-text" hidden></p>
+      <div class="empty-state" id="library-empty">
+        <p><strong data-copy="library.empty.title"></strong></p>
+        <p data-copy="library.empty.message"></p>
+        <button type="button" class="btn btn-primary" id="library-empty-start" data-copy="library.empty.action"></button>
       </div>
-    </form>
-    <fieldset class="segmented">
-      <legend data-copy="event.view.label"></legend>
-      <input type="radio" name="view" id="view-result" value="result" checked>
-      <label for="view-result" data-copy="event.view.result"></label>
-      <input type="radio" name="view" id="view-original" value="original">
-      <label for="view-original" data-copy="event.view.original"></label>
-    </fieldset>
-    <figure>
-      <img id="detail-image" alt="">
-      <figcaption id="detail-caption"></figcaption>
-    </figure>
-    <p class="sheet-note" id="detail-meta"></p>
-    <div class="sheet-actions">
-      <button type="button" id="detail-download-result" class="btn btn-secondary" data-copy="event.download.result"></button>
-      <button type="button" id="detail-download-original" class="btn btn-secondary" data-copy="event.download.original"></button>
-      <button type="button" id="detail-delete" class="btn btn-destructive" data-copy="event.delete.label"></button>
+      <ul class="event-grid" id="event-grid"></ul>
+    </div>
+
+    <div id="detail-view" hidden>
+      <div id="name-view">
+        <p id="detail-name"></p>
+        <button type="button" class="btn btn-secondary" id="rename-btn" data-copy="event.rename.label"></button>
+      </div>
+      <form id="rename-form" hidden novalidate>
+        <label for="rename-input" data-copy="event.rename.fieldLabel"></label>
+        <input id="rename-input" type="text" maxlength="60" autocomplete="off" aria-describedby="rename-hint rename-error">
+        <p class="field-hint" id="rename-hint" data-copy="event.rename.hint"></p>
+        <p class="field-error" id="rename-error" hidden></p>
+        <div class="sheet-actions">
+          <button type="button" class="btn btn-secondary" id="rename-cancel" data-copy="event.rename.cancel"></button>
+          <button type="submit" class="btn btn-primary" data-copy="event.rename.save"></button>
+        </div>
+      </form>
+      <fieldset class="segmented">
+        <legend data-copy="event.view.label"></legend>
+        <input type="radio" name="view" id="view-result" value="result" checked>
+        <label for="view-result" data-copy="event.view.result"></label>
+        <input type="radio" name="view" id="view-original" value="original">
+        <label for="view-original" data-copy="event.view.original"></label>
+      </fieldset>
+      <figure>
+        <img id="detail-image" alt="">
+        <figcaption id="detail-caption"></figcaption>
+      </figure>
+      <p class="sheet-note" id="detail-meta"></p>
+      <div class="sheet-actions">
+        <button type="button" id="detail-download-result" class="btn btn-secondary" data-copy="event.download.result"></button>
+        <button type="button" id="detail-download-original" class="btn btn-secondary" data-copy="event.download.original"></button>
+        <button type="button" id="detail-delete" class="btn btn-destructive" data-copy="event.delete.label"></button>
+      </div>
     </div>
     <div class="visually-hidden dialog-status" role="status" aria-live="polite" aria-atomic="true"></div>
   </dialog>
@@ -147,10 +152,11 @@
     </dl>
     <section aria-labelledby="privacy-title" id="privacy">
       <h3 id="privacy-title" data-copy="health.privacy.title"></h3>
-      <p id="privacy-message"></p>
-      <p id="privacy-backup"></p>
+      <p id="privacy-message" data-copy="health.privacy.message"></p>
+      <p id="privacy-stored" data-copy="health.privacy.stored"></p>
+      <p id="privacy-backup" data-copy="health.privacy.backup"></p>
     </section>
-    <p class="sheet-note" id="incognito-note" hidden></p>
+    <p class="sheet-note" id="incognito-note" hidden data-copy="health.incognito"></p>
     <div class="sheet-actions">
       <button type="button" id="restart-detector" class="btn btn-secondary" data-copy="health.actions.0"></button>
     </div>
@@ -166,7 +172,7 @@
   </dialog>
 
   <!-- The only confirmations: delete one event, reset app data. Cancel is focused first. -->
-  <dialog class="sheet glass" id="alert" role="alertdialog" aria-labelledby="alert-title" aria-describedby="alert-message">
+  <dialog class="sheet glass is-alert" id="alert" role="alertdialog" aria-labelledby="alert-title" aria-describedby="alert-message">
     <h2 id="alert-title"></h2>
     <p id="alert-message"></p>
     <div class="sheet-actions">

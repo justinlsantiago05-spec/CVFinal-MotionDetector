@@ -10,11 +10,8 @@ let infoShown = null;
 function build(kind, { title, message, action, onAction, onClose }) {
   const el = document.createElement('div');
   el.className = 'banner'; el.dataset.kind = kind;
-  const p = document.createElement('p'); p.className = 'banner-text';
-  const t = document.createElement('strong'); t.className = 'banner-title'; t.textContent = title;
-  p.append(t);
-  if (message) p.append(' ', document.createTextNode(message));
-  el.append(p);
+  const t = document.createElement('p'); t.className = 'banner-title'; t.textContent = title; el.append(t);
+  if (message) { const p = document.createElement('p'); p.className = 'banner-text'; p.textContent = message; el.append(p); }
   let btn = null;
   if (action) {
     btn = document.createElement('button'); btn.type = 'button'; btn.className = 'btn btn-secondary banner-action'; btn.textContent = action;
@@ -28,7 +25,7 @@ function build(kind, { title, message, action, onAction, onClose }) {
 export function showError(opts, { focus = false } = {}) {
   clearError();
   const { el, btn } = build('error', opts);
-  errorBanner = el; host().prepend(el);
+  errorBanner = el; host().append(el);
   announce([opts.title, opts.message].filter(Boolean).join('. ') + '.');
   if (focus && btn) btn.focus();
   return el;
@@ -52,3 +49,17 @@ function pump() {
 }
 /** Re-run the queue (call after clearError()). */
 export const flushInfo = pump;
+
+
+// ---- status line: the deck `message` for the current state, first child of .banner-region (.status-detail). Visual only. ----
+export function setStatusDetail(message, { link, onLink } = {}) {
+  const el = document.getElementById('status-detail');
+  el.replaceChildren();
+  if (!message) { el.hidden = true; return; }
+  el.append(message);
+  if (link) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'link-btn'; b.textContent = link;
+    b.addEventListener('click', () => onLink?.()); el.append(' ', b);
+  }
+  el.hidden = false;
+}

@@ -1,44 +1,33 @@
 // Native <dialog> + showModal(): built-in focus trap, inert page, Esc (cancel) and ::backdrop.
-// A stack of openers returns focus to whatever opened each dialog (detail returns to the library card, library to its button).
+// Each dialog remembers its opener and returns focus there on close (close(), Esc, or form dismissal).
 import { registerDialog, unregisterDialog } from './announce.js';
 
-const stack = [];   // [{ dialog, opener }]
+const openers = new Map();   // dialog -> opener element
 
 export function openDialog(id, opener = document.activeElement) {
   const dialog = document.getElementById(id);
   if (!dialog || dialog.open) return dialog;
-  stack.push({ dialog, opener });
+  openers.set(dialog, opener);
   registerDialog(dialog);
   dialog.showModal();
-  if (!dialog.contains(document.activeElement)) (dialog.querySelector('[autofocus]') || dialog).focus();
   return dialog;
 }
+export const closeDialog = (id) => document.getElementById(id)?.close();
 
-export function closeDialog(id) { document.getElementById(id)?.close(); }
-export const topDialog = () => stack[stack.length - 1]?.dialog ?? null;
-
-function onClosed(dialog) {   // fires for close(), Esc (cancel -> close) and form dismissal
+function onClosed(dialog) {
   unregisterDialog(dialog);
-  const i = stack.findIndex((e) => e.dialog === dialog);
-  if (i < 0) return;
-  const { opener } = stack.splice(i, 1)[0];
-  let target = opener;
-  if (!target || !target.isConnected || target.closest('[inert]') || target.disabled) {
-    const below = stack[stack.length - 1]?.dialog;                      // e.g. the card was removed: fall back to the dialog underneath
-    target = below?.querySelector('h2') ?? document.getElementById('start-stop');
-    if (target && !target.matches('button,a,input,[tabindex]')) target.tabIndex = -1;
-  }
-  target?.focus();
+  const opener = openers.get(dialog); openers.delete(dialog);
+  if (opener && opener.isConnected && !opener.closest('[inert]') && !opener.disabled && !opener.hidden) opener.focus();
+  else document.getElementById('start-stop')?.focus();
 }
 
 export function initDialogs() {
   document.querySelectorAll('dialog').forEach((d) => {
     d.addEventListener('close', () => onClosed(d));
-    d.addEventListener('click', (e) => {            // click on ::backdrop reports the dialog itself as target
+    d.addEventListener('click', (e) => {            // a click on ::backdrop reports the dialog itself as target
       if (e.target !== d || d.getAttribute('role') === 'alertdialog') return;
       const r = d.getBoundingClientRect();
-      const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
-      if (!inside) d.close();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close();
     });
   });
   document.addEventListener('click', (e) => {
