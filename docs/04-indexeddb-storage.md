@@ -1,6 +1,6 @@
 # 04 — IndexedDB: Motion Events, Settings, History, Cooldown, and "Keep Newest 50"
 
-> Topic owner: **storage agent**. Read with [06 (hangs & DevTools)](06-troubleshooting-hangs-devtools.md).
+> Topic owner: **`indexeddb-expert`**. Read with [06 (hangs & DevTools)](06-troubleshooting-hangs-devtools.md).
 
 ## 1. Why IndexedDB (not localStorage)
 
@@ -39,9 +39,9 @@ DB name: "motion-detector"   version: 1
   thumb: Blob                     // image/jpeg, ~160px, used by the grid
 }
 ```
-(There is no `snapshot` field any more: `result` is the annotated snapshot. All fields beyond `id`, `timestamp`, `name` and the three Blobs are whatever the caller passes in `event`.)
+(There is no `snapshot` field any more: `result` is the annotated snapshot. The record is built from an **allowlist**: exactly `timestamp, name, motionPercent, motionAreaPx, boxCount, boxes, frameSize, settings, original, result, thumb` (plus the auto `id`). Any other field on the caller's `event` is ignored and never stored, so nothing sensitive can be stored by accident.)
 
-**settings** records: `{ key: 'sensitivity', value: 50 }`, `{ key: 'minSizePct', value: 1 }`, `{ key: 'cooldownMs', value: 10000 }`, `{ key: 'lastEventAt', value: 1764547200123 }` (persists the cooldown across a refresh). `getSettings` merges stored rows over the defaults `{sensitivity:50, minSizePct:1, mode:'running-average', cooldownMs:10000}`; `saveSettings(db, partial)` merges.
+**settings** records: `{ key: 'sensitivity', value: 50 }`, `{ key: 'minSizePct', value: 1 }`, `{ key: 'cooldownMs', value: 10000 }`, `{ key: 'lastEventAt', value: 1764547200123 }` (persists the cooldown across a refresh). `getSettings` merges stored rows over the defaults `{sensitivity:50, minSizePct:1, mode:'running-average', cooldownMs:10000}`; `saveSettings(db, partial)` merges. Keys are checked with `Object.hasOwn`. Values are validated or coerced (`sensitivity` 1-100, `minSizePct` 0.1-10, `mode` `'running-average'|'mog2'`, `cooldownMs` >= 0, numeric strings accepted). Unknown keys and invalid values are silently dropped.
 
 **history** records (one per camera session): `{ id, startedAt, endedAt, eventCount, avgFps }`. Prune these too, e.g. keep the last 200.
 
@@ -84,10 +84,10 @@ const txDone = (tx) => new Promise((res, rej) => {
 ## 5. Saving an event with cooldown + "keep newest 50" in ONE transaction
 
 `saveMotionEvent(db, event, makeBlobs, {onQuotaPruned}?) -> id | null`:
-1. **Cooldown first.** `lastEventAt` and `cooldownMs` (default 10 000) are loaded once per connection from `settings`, then kept in memory. If `now - lastEventAt < cooldownMs`, return `null`.
+1. **Cooldown first.** `lastEventAt` and `cooldownMs` (default 10 000) are loaded once per connection from `settings`, then kept in memory as a fast path. If `now - lastEventAt < cooldownMs`, return `null`.
 2. **Set `lastEventAt = now` immediately**, so two concurrent calls can't both save.
-3. `await makeBlobs()` gives `{original, result, thumb}`. This happens **before** any transaction. If it throws, or the write fails, `lastEventAt` is restored so the next motion can save.
-4. **One readwrite tx** over `['events','settings']`: `events.add(record)`, `settings.put({key:'lastEventAt'})`, `events.count()`, then delete the oldest by ascending primary key down to **50**.
+3. `await makeBlobs()` gives `{original, result, thumb}`. `result` and `thumb` must be Blobs, otherwise `TypeError` (a bare Blob is not accepted). This happens **before** any transaction. If it throws, or the write fails, `lastEventAt` is restored so the next motion can save.
+4. **One readwrite tx** over `['events','settings']`. The cooldown is enforced again **inside** this tx, so two tabs can't both save inside one cooldown. The tx first reads `settings.lastEventAt` and `cooldownMs`. In that callback (no awaits) it either skips (the save returns `null` and refreshes the in-memory value from storage) or runs `events.add(record)`, `settings.put({key:'lastEventAt'})`, `events.count()`, then deletes the oldest by ascending primary key down to **50**. Verified with two tabs. The cost is that a skipped save has already spent one `makeBlobs()` call.
 5. Resolve on `tx.oncomplete` with the new id. If `add` throws synchronously (for example `DataCloneError`), the tx is aborted and the error is rethrown. Nothing is written or pruned.
 6. **`QuotaExceededError`:** prune to **20** in its own tx, call `onQuotaPruned({keep:20})` so the UI can say "Storage is full, so older events were removed", then retry once. If it fails again the error is `StorageFullError`.
 
@@ -100,13 +100,13 @@ Notes:
 
 ## 6. Reading the library (newest first) and displaying Blobs
 
-`listEvents(db, {limit = 50})` opens a `'prev'` cursor on the primary key and stops after `limit`, so it is newest first and never loads everything. `getEvent`, `deleteEvent` and `clearEvents` are single-store transactions.
+`listEvents(db, {limit = 50})` opens a `'prev'` cursor on the primary key and stops after `limit`, so it is newest first and never loads everything. `limit` must be a non-negative integer, or omitted for all events (anything else rejects with `RangeError`). `getEvent`, `deleteEvent` (a missing id is a silent no-op) and `clearEvents` are single-store transactions. `deleteEvents(db, ids)` deletes many events in ONE readwrite transaction. The UI uses it to flush deferred Undo deletes on `pagehide` and `visibilitychange:hidden`.
 
 `renameEvent(db, id, name)` trims the name, rejects an empty one with `RangeError`, caps it at 60 characters, and returns the updated record. It rejects if the id doesn't exist.
 
 `startSession(db) -> id` adds `{startedAt, endedAt:null, eventCount:0, avgFps:0}` and keeps the last 200 rows. `endSession(db, id, {eventCount, avgFps})` merges the stats and sets `endedAt`.
 
-Display with `img.src = URL.createObjectURL(event.thumb ?? event.snapshot)`. **Call `URL.revokeObjectURL(url)`** when the card is removed or the list re-renders. Otherwise every re-render leaks the image memory.
+Display with `img.src = URL.createObjectURL(event.thumb ?? event.result)`. **Call `URL.revokeObjectURL(url)`** when the card is removed or the list re-renders. Otherwise every re-render leaks the image memory.
 
 Delete one: `db.transaction('events','readwrite').objectStore('events').delete(id)`. Clear all: `.clear()`.
 Export (optional): offer a download of the JPEG via an `<a download>` link to the object URL.
@@ -125,13 +125,17 @@ Export (optional): offer a download of the JPEG via an `<a download>` link to th
 | Safari 17+ / iOS 17+ (browser) | ~60 % of disk (≈15 % for WKWebView apps); older Safari: 1 GiB then prompts |
 
 - Default is **best-effort**: under storage pressure the browser evicts whole origins, **least-recently-used first**. The 50-event cap keeps us tiny, so eviction is unlikely but possible.
-- `navigator.storage.persist()` requests persistent storage. Firefox prompts; Chrome and Safari decide silently based on engagement. Persisted origins are skipped by eviction. Optional: call it after the first saved event.
+- `navigator.storage.persist()` requests persistent storage. Firefox prompts; Chrome and Safari decide silently based on engagement. Persisted origins are skipped by eviction. Even so, there is no promise of permanence: if the browser evicts the origin under storage pressure it removes the **whole library silently**, with no event for us to react to. Don't tell users their events are kept forever. Optional: call it after the first saved event.
 - `navigator.storage.estimate()` returns `{ usage, quota }`. Show "Storage used: 3.1 MB" in the UI.
 - Over quota, writes fail with **`QuotaExceededError`**, which surfaces as `tx.onabort` / `tx.error`. `saveMotionEvent` then prunes to 20, retries once, and calls `onQuotaPruned` (see §5). `estimateStorage()` returns `{usage, quota}` or `null` if unsupported.
 
 ## 9. App-level "Reset data" button
 
-`resetAllData(db)` closes our connection, then calls `deleteDatabase`. It resolves `'deleted'`, or `'blocked'` if another tab still holds a connection. In that case the delete stays queued and completes when the other tab closes. Show "Close other tabs to finish resetting." The caller reloads the page after `'deleted'`. Verified: `indexedDB.databases()` no longer lists `motion-detector`.
+`resetAllData(db, {onComplete} = {})` closes our connection, then calls `deleteDatabase`. It resolves `'deleted'` or `'blocked'`.
+- **`'blocked'` means NOT YET DELETED.** Another tab still holds a connection. The delete stays queued and finishes when that tab closes. The UI must not say "deleted" yet. Show "Close other tabs to finish resetting."
+- When `'blocked'` was returned, `onComplete('deleted' | 'error')` is called once the queued delete finishes. That is the moment to reload.
+- On `'deleted'`, reload straight away. Verified in Chromium: `indexedDB.databases()` no longer lists `motion-detector`, and a blocked reset completes after the other tab closes.
+- Deletion removes the database through the browser's normal storage delete. It is **not forensic erasure**: the bytes may stay on disk until the browser reuses the space. Don't promise more than "removed from this browser".
 
 ## Sources
 - MDN IndexedDB API: https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API
