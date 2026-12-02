@@ -349,12 +349,15 @@ test.describe('db.js (real module)', () => {
       const db = await D.openDB(); await D.saveSettings(db, { cooldownMs: 0 });
       await D.saveMotionEvent(db, ev(0), blobs(0));
       const good = await D.getEvent(db, 1);
+      await D.deleteEvent(db, 1);
+      const control = await D.restoreEvent(db, good);                                   // control: a valid record IS accepted, so the TypeErrors below are not just 'not a function'
       const cases = { null: null, empty: {}, noBlobs: { id: 9, timestamp: 1 }, resultString: { ...good, id: 9, result: 'x' }, thumbString: { ...good, id: 9, thumb: 'x' },
                       noThumb: { ...good, id: 9, thumb: undefined }, noId: { ...good, id: undefined } };
       const out = {};
       for (const [k, v] of Object.entries(cases)) { try { await D.restoreEvent(db, v); out[k] = 'no-throw'; } catch (e) { out[k] = e.name; } }
-      return { out, ids: (await D.listEvents(db, { limit: undefined })).map((e) => e.id) };
+      return { control, out, ids: (await D.listEvents(db, { limit: undefined })).map((e) => e.id) };
     });
+    expect(r.control).toBe(1);
     expect(r.out).toEqual({ null: 'TypeError', empty: 'TypeError', noBlobs: 'TypeError', resultString: 'TypeError', thumbString: 'TypeError', noThumb: 'TypeError', noId: 'TypeError' });
     expect(r.ids).toEqual([1]);
     await ctx.close();

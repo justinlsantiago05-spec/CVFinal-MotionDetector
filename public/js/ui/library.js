@@ -12,7 +12,7 @@ export const dateOf = (t) => new Date(t).toLocaleString([], { dateStyle: 'medium
 export const fileStamp = (t) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}`; };
 
 /**
- * @param {{list: () => Promise<any[]>, get?: (id) => Promise<any>, remove: (id) => Promise<object|undefined> (deletes now, resolves the full record), restore: (record) => Promise<id>, rename: (id, name) => Promise<void>, onCount: (n) => void, onStart: () => void}} source
+ * @param {{list: () => Promise<any[]>, get?: (id) => Promise<any>, remove: (id) => Promise<void> (deletes now), restore: (record) => Promise<id>, rename: (id, name) => Promise<void>, onCount: (n) => void, onStart: () => void}} source
  *   event = db.js record {id, timestamp, name, motionPercent, thumb, result, original}; list() is newest first.
  */
 export function createLibrary(source) {
@@ -127,8 +127,10 @@ export function createLibrary(source) {
   $('detail-delete').addEventListener('click', () => {
     const e = current;
     confirmAlert(COPY.alerts.deleteEvent, $('detail-delete'), async () => {
-      let record;
-      try { record = await source.remove(e.id); } catch (err) { console.error('delete failed', err); return; }
+      // The list already holds the full record (Blobs included): keep it in memory for Undo and issue the delete at once,
+      // synchronously inside the click, so leaving the page right afterwards cannot cancel it.
+      let record = e;
+      try { await source.remove(e.id); } catch (err) { console.error('delete failed', err); return; }
       events = events.filter((x) => x.id !== e.id);
       backToList({ focus: false });
       render();                                               // object URLs of the removed card are revoked here

@@ -172,6 +172,8 @@ test.describe('detect -> save -> library', () => {
     await openLibrary(page);
     await page.locator('#event-grid button').first().click();
     await page.click('#detail-delete'); await page.click('#alert-confirm');
+    await expect(page.locator('#event-grid li')).toHaveCount(0);          // deleted and shown as deleted; the Undo toast is still up
+    await expect(page.locator('#toasts button', { hasText: 'Undo' })).toBeVisible();
     await page.goto(baseURL + '/how-it-works.html');
     await page.goto(baseURL + '/'); await waitState(page, 'ready');
     expect((await rawDb(page)).events.length).toBe(0);

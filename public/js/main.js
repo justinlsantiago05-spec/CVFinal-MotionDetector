@@ -118,7 +118,15 @@ function onFatalNotRecovering() {
 }
 detector = createDetector({
   video, overlay, width: PROCESS_W, height: PROCESS_H, fps: FPS, settings: detectorSettings(),
-  onReady: (info) => { openCvInfo = info; machine.send('OPENCV_READY'); },   // ignored by the machine unless LoadingOpenCV
+  onReady: (info) => {
+    openCvInfo = info;
+    if (info.source === 'cdn' && machine.state === 'LoadingOpenCV') {   // the worker fell back to the backup copy by itself: say so on the page
+      const f = COPY.states.OpenCVFallback;
+      showNotice({ title: f.title, message: f.message, closeLabel: COPY.controls.close.label });
+      announce(COPY.announce.OpenCVFallback);
+    }
+    machine.send('OPENCV_READY');
+  },   // ignored by the machine unless LoadingOpenCV
   onFallback: () => {
     if (machine.state !== 'LoadingOpenCV') return;
     setStatusDetail(COPY.states.OpenCVFallback.message, { link: COPY.controls.privacy.label, onLink: openPrivacy });
@@ -288,7 +296,7 @@ function startCooldown(ms) {
 // ---------- library (db.js adapter) ----------
 const library = createLibrary({
   list: async () => (db ? dbApi.listEvents(db, { limit: MAX_EVENTS }) : []),
-  remove: async (id) => { if (!db) return undefined; const rec = await dbApi.getEvent(db, id); await dbApi.deleteEvent(db, id); return rec; },
+  remove: async (id) => { if (db) await dbApi.deleteEvent(db, id); },
   restore: async (rec) => { if (db) return dbApi.restoreEvent(db, rec); },
   rename: async (id, name) => { if (db) await dbApi.renameEvent(db, id, name); },
   onCount: (n) => {
