@@ -1,5 +1,5 @@
 // Example 02 — prove decision A/B without touching the real network:
-//   * case "self": route /vendor/opencv-4.13.0/opencv.js → fulfill with the local opencv.js file
+//   * case "self": route /vendor/opencv-4.12.0/opencv.js → fulfill with the local opencv.js file
 //   * case "cdn":  route /vendor/… → 404, and route the pinned jsDelivr URL → fulfill with the local file
 //   * the worker under test is the real bootstrap (webassembly-expert example 03) with its DEFAULT URLs
 // Also asserts that NO request left for any host other than localhost (the CDN call is intercepted).
@@ -19,7 +19,7 @@ async function run(caseName) {
   const ctx = await browser.newContext();
   const external = [];
   ctx.on('request', r => { const u = new URL(r.url()); if (u.hostname !== 'localhost') external.push(r.url()); });
-  await ctx.route('**/vendor/opencv-4.13.0/opencv.js', route =>
+  await ctx.route('**/vendor/opencv-4.12.0/opencv.js', route =>
     caseName === 'self' ? route.fulfill({ path: server.cvPath, contentType: 'text/javascript' })
                         : route.fulfill({ status: 404, body: 'Not found' }));
   await ctx.route('https://cdn.jsdelivr.net/**', route => route.fulfill({ path: server.cvPath, contentType: 'text/javascript' }));

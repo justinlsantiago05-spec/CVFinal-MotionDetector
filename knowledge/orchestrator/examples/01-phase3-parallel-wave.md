@@ -22,7 +22,7 @@ Owns: public/js/cv-worker.js (except the section "// === PIPELINE (opencv-js-exp
       exporting allocatePipeline(w,h), processFrame(src, settings) → {boxes:[], motionPct:0, motionAreaPx:0, state:'watching'},
       disposePipeline()).
 Contract: CLAUDE.md "Worker messages" (init/frame/settings/reset/stop ↔ ready/result/error). Do not change it.
-Must: A = /vendor/opencv-4.13.0/opencv.js, B = pinned jsDelivr; cvReady() strips cv.then before resolving;
+Must: A = /vendor/opencv-4.12.0/opencv.js, B = pinned jsDelivr; cvReady() strips cv.then before resolving;
       always reply; support ?opencv=cdn. Read knowledge/webassembly-expert/ first.
 Acceptance: knowledge/webassembly-expert/examples/03-worker-opencv-a-b-fallback passes against your worker
       (point the page at /js/cv-worker.js); QA route test (knowledge/qa-test-engineer/examples/02) passes.

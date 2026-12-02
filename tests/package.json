@@ -1,0 +1,17 @@
+{
+  "name": "motion-detector-tests",
+  "private": true,
+  "type": "module",
+  "description": "Playwright tests for the Webcam Motion Detector (owner: qa-test-engineer). Tests only; nothing here ships to Netlify.",
+  "scripts": {
+    "fixtures": "node fixtures/make-fixtures.mjs",
+    "test": "playwright test -c playwright.config.mjs",
+    "test:fast": "playwright test -c playwright.config.mjs worker db",
+    "test:e2e": "playwright test -c playwright.config.mjs e2e",
+    "test:soak": "SOAK=1 playwright test -c playwright.config.mjs e2e/soak"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0",
+    "@axe-core/playwright": "^4.10.0"
+  }
+}

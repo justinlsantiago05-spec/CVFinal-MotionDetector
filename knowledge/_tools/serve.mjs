@@ -44,7 +44,7 @@ export function headersFor(rules, urlPath) {
 
 export function startServer({ root = REPO_ROOT, port = 0, opencvPath = process.env.OPENCV_JS, headersFile } = {}) {
   const rules = headersFile ? parseHeadersFile(fs.readFileSync(headersFile, 'utf8')) : [];
-  const vendored = path.join(REPO_ROOT, 'public/vendor/opencv-4.13.0/opencv.js');
+  const vendored = path.join(REPO_ROOT, 'public/vendor/opencv-4.12.0/opencv.js');
   const cvPath = opencvPath || (fs.existsSync(vendored) ? vendored : null);
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://localhost');

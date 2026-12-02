@@ -4,7 +4,7 @@
 # With no BASE it starts the local test server that applies example-site/public/_headers, so the script
 # itself is proven to work (a live Netlify deploy is not available from the research environment).
 # Netlify also adds its own headers (ETag, default Cache-Control) that the local server does not; the checks
-# below only assert what our _headers file controls, plus "not immutable" for app files.
+# below only assert what our _headers file controls. The real project tree is checked by scripts/verify-deploy.sh.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SITE="$HERE/example-site"
@@ -24,10 +24,17 @@ check_not() {
 check /                                       '^HTTP/[0-9.]+ 200'                                   'index served'
 check /                                       '^permissions-policy: camera=\(self\)'                'camera limited to self'
 check /                                       '^x-content-type-options: nosniff'                    'nosniff'
+check /                                       '^referrer-policy: no-referrer'                       'Referrer-Policy'
+check /                                       '^x-frame-options: DENY'                              'X-Frame-Options'
+check /                                       '^content-security-policy: '                          'CSP is enforced'
+check_not /                                   '^content-security-policy-report-only: '              'no Report-Only CSP left'
+check /                                       '^cache-control: public, max-age=0, must-revalidate'  'index revalidates'
+check_not /                                   'immutable'                                           'index NOT immutable'
 check_not /js/cv-worker.js                    'immutable'                                           'app files are NOT immutable'
+check /js/cv-worker.js                        '^cache-control: public, max-age=0, must-revalidate'  'worker revalidates'
 check /js/cv-worker.js                        '^content-type: (text|application)/javascript'        'worker is JavaScript'
-check /vendor/opencv-4.13.0/opencv.js         '^cache-control: public, max-age=31536000, immutable' 'opencv immutable'
-check /vendor/opencv-4.13.0/opencv.js         '^content-type: (text|application)/javascript'        'opencv is JavaScript'
-check /vendor/opencv-4.13.0/opencv_js.wasm    '^content-type: application/wasm'                     'wasm MIME'
-check /vendor/opencv-4.12.0/opencv.js         '^HTTP/[0-9.]+ 404'                                   'missing files 404 (no SPA catch-all)'
+check /vendor/opencv-4.12.0/opencv.js         '^cache-control: public, max-age=31536000, immutable' 'opencv immutable'
+check /vendor/opencv-4.12.0/opencv.js         '^content-type: (text|application)/javascript'        'opencv is JavaScript'
+check /vendor/opencv-4.12.0/opencv_js.wasm    '^content-type: application/wasm'                     'wasm MIME (example-site ships this file)'
+check /vendor/opencv-4.13.0/opencv.js         '^HTTP/[0-9.]+ 404'                                   'missing files 404 (no SPA catch-all)'
 exit $fail

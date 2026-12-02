@@ -15,7 +15,7 @@ Source: `docs/expert-roster.md` §3 and §4. The project rules are in `CLAUDE.md
 3. **Static Netlify site**: `public/` is the publish dir, with no build step required (plain HTML/CSS/ES modules).
 4. **OpenCV.js does all CV**, compiled to **WebAssembly**, running in a **classic Web Worker** (`importScripts`). The camera stays on the main thread.
 5. **IndexedDB** stores the event (scan) library, settings and history. Keep the **newest 50** events, with a **cooldown** between saves.
-6. **opencv.js delivery: A = self-host** the full prebuilt file at `public/vendor/opencv-4.13.0/opencv.js` (primary). **B = pinned jsDelivr CDN** (`@techstark/opencv-js@4.12.0-release.1`) as the **runtime fallback** only.
+6. **opencv.js delivery: A = self-host** the full prebuilt file at `public/vendor/opencv-4.12.0/opencv.js` (primary). **B = pinned jsDelivr CDN** (`@techstark/opencv-js@4.12.0-release.1`) as the **runtime fallback** only.
 7. No framework or bundler unless the orchestrator approves it. Never add one just for convenience.
 
 ## Red flags

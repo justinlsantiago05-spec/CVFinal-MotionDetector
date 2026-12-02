@@ -2,12 +2,12 @@
 # Runs every runnable example in knowledge/ and prints PASS/FAIL per example.
 # Needs: Node 18+, Playwright with Chromium, Python 3 + PyYAML. OpenCV-dependent examples need an opencv.js:
 #   OPENCV_JS=/path/to/opencv.js bash knowledge/_tools/run-all-examples.sh
-# (defaults to public/vendor/opencv-4.13.0/opencv.js once decision A's file is committed)
+# (defaults to public/vendor/opencv-4.12.0/opencv.js once decision A's file is committed)
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 K=knowledge; fails=0; skipped=()
 run() { echo "── $*"; "$@" 2>&1 | grep -E '^(PASS|FAIL|ok |      \{)' | cut -c1-240 || true; [[ ${PIPESTATUS[0]} -eq 0 ]] || fails=$((fails+1)); }
-have_cv() { [[ -n "${OPENCV_JS:-}" && -f "$OPENCV_JS" ]] || [[ -f public/vendor/opencv-4.13.0/opencv.js ]]; }
+have_cv() { [[ -n "${OPENCV_JS:-}" && -f "$OPENCV_JS" ]] || [[ -f public/vendor/opencv-4.12.0/opencv.js ]]; }
 
 run node $K/webassembly-expert/examples/01-module-memory.mjs
 run node $K/frontend-engineer/examples/01-ui-state-machine.mjs

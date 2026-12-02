@@ -21,7 +21,7 @@ Source: `docs/expert-roster.md` §3 and §4. The project rules are in `CLAUDE.md
 
 ## Core E2E tests
 1. Loads → `Ready` within 30 s; health panel shows OpenCV version and source `self`.
-2. **Fallback:** route `/vendor/opencv-4.13.0/opencv.js` → 404 (`page.route`) → app reaches `Ready` with source `cdn`.
+2. **Fallback:** route `/vendor/opencv-4.12.0/opencv.js` → 404 (`page.route`) → app reaches `Ready` with source `cdn`.
 3. Start camera → `Watching`; motion fixture → at least one box drawn and the `Motion` state.
 4. Events saved respect the cooldown. The library renders newest first.
 5. Sliders change behavior (sensitivity 1 → no event on the subtle fixture; 100 → event).

@@ -15,6 +15,8 @@ Source: `docs/expert-roster.md` §3 and §4. The project rules are in `CLAUDE.md
 | Sensitivity `s` | 1–100, **50** | `T = round(60 - 0.5·s)` → 60…10 (50 → 35) | `varThreshold = round(64 - 0.56·s)` → ~64…8 (recreate MOG2 on release) |
 | Minimum size | 0.1 %–10 % of frame, **1 %** | `minAreaPx = pct/100 · W · H` | same |
 
+- Sensitivity is an **integer** (the worker rounds it, so 50.4 never rebuilds MOG2). MOG2 mask threshold is 200 (shadows = 127 are dropped).
+- Motion state: `motionPct ≥ 1 %` for **3 consecutive frames** (`TRIGGER_PCT`, `DEBOUNCE_FRAMES`).
 - Higher sensitivity → lower threshold → more pixels count as change.
 - Store **percent**, not pixels, so the setting is resolution-independent.
 - Send settings to the worker as `{type:'settings', settings:{sensitivity, minSizePct, mode}}` (contract in `CLAUDE.md`).

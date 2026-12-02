@@ -12,7 +12,7 @@ Source: `docs/expert-roster.md` §3 and §4. The project rules are in `CLAUDE.md
 ## Pipeline (docs/01 §1)
 `RGBA → cv.cvtColor(COLOR_RGBA2GRAY) → cv.GaussianBlur(21×21) → background model → cv.threshold(THRESH_BINARY) → cv.erode ×1 → cv.dilate ×2 → findContours`
 
-## Signatures (OpenCV.js 4.13.0 tutorials)
+## Signatures (OpenCV.js tutorials, read at 4.13.0; shipped build is 4.12.0)
 - `cv.cvtColor(src, dst, cv.COLOR_RGBA2GRAY)`. Canvas pixels are **RGBA**, not BGR.
 - `cv.GaussianBlur(src, dst, new cv.Size(k, k), 0)`. `k` must be **odd**.
 - `cv.absdiff(a, b, dst)`: same size and type (`CV_8UC1`).

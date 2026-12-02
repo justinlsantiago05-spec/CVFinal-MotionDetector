@@ -18,5 +18,5 @@ Source: `docs/expert-roster.md` §3 and §4. The project rules are in `CLAUDE.md
 3. `python ./platforms/js/build_js.py build_js --build_wasm --config my_config.py [--disable_single_file] [--simd]`
    - `SINGLE_FILE=1` is the default (Wasm embedded as base64 in the .js). `--disable_single_file` emits `opencv_js.wasm`, which must be served as `application/wasm`.
    - Do **not** use `--threads`: it needs SharedArrayBuffer and COOP/COEP headers.
-4. Output goes to a **new versioned folder** `public/vendor/opencv-4.13.0-slim/`. Update both URLs in the worker bootstrap.
+4. Output goes to a **new versioned folder** `public/vendor/opencv-4.12.0-slim/`. Update both URLs in the worker bootstrap.
 5. QA reruns the full suite. `netlify-deploy-expert` re-verifies size, MIME and caching.

@@ -35,10 +35,10 @@ These docs are the shared context for the agent team that will build the app. Ea
 │ Event library UI (newest first, object URLs revoked)          watchdog (5 s) ◄──────┐   │    │
 └─────────────────────────────────────────────────────────────────────────────────────┼───┼────┘
 ┌──────────────────────────── WEB WORKER (cv-worker.js, classic) ──────────────────────┼───▼───┐
-│ importScripts('/vendor/opencv-4.13.0/opencv.js') → await cv ready → 'ready'          │       │
+│ importScripts('/vendor/opencv-4.12.0/opencv.js') → await cv ready → 'ready'          │       │
 │ persistent Mats; per frame: RGBA→GRAY → GaussianBlur → (running-avg absdiff | MOG2)  │       │
 │ → threshold → erode/dilate → findContours → contourArea filter → boundingRect ───────┘       │
-│ reply {boxes, motionPct, ms}; always reply (even on error); delete everything on stop        │
+│ reply result{boxes,motionPct,motionAreaPx,state,ms,w,h,t}; always reply; delete all on stop  │
 └──────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -77,7 +77,7 @@ public/index.html       public/css/app.css
 public/js/main.js       (UI, camera, frame pump, overlay, watchdog)
 public/js/db.js         (openDB, saveMotionEvent, listEvents, settings, reset)
 public/js/cv-worker.js  (classic worker: opencv load, pipeline, Mat lifecycle)
-public/vendor/opencv-4.13.0/opencv.js   (+ opencv_js.wasm if non-single-file build)
+public/vendor/opencv-4.12.0/opencv.js   (+ opencv_js.wasm if non-single-file build)
 ```
 
 ## Primary sources consulted
@@ -91,5 +91,5 @@ public/vendor/opencv-4.13.0/opencv.js   (+ opencv_js.wasm if non-single-file bui
 
 ### Verification notes
 - The function whitelist, the DOM dependence of `imshow`/`imread`/`VideoCapture`, the MOG2 bindings, the memory flags, and `SINGLE_FILE` were all read directly from OpenCV's 4.13.0 source.
-- The opencv.js file size was measured on the npm-packaged 4.12.0 prebuilt (`@techstark/opencv-js`), because docs.opencv.org could not be downloaded from the research environment. Re-measure the exact 4.13.0 file before deploying.
+- The opencv.js file size was measured on the npm-packaged 4.12.0 prebuilt (`@techstark/opencv-js`), because docs.opencv.org could not be downloaded from the research environment. The shipped file is this same 4.12.0 build (A = self-host, B = same version on the CDN), so the measured size applies directly.
 - Library behavior was not executed in this research pass. The build team should smoke-test the pipeline in a browser first.

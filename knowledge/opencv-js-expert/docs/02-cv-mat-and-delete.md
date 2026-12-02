@@ -35,4 +35,4 @@ _Retrieved 2026-11-30. Notes are paraphrased from the official page(s) above; sh
 - Allocate per-frame Mats once and reuse them; 330 frames ran through the same Mats.
 - Delete every `contours.get(i)` in a `finally` block.
 - After cleanup, `isDeleted()` is true for all of them.
-- Prefer `copyTo` over `clone()`. Emscripten ≥ 3.1.71 made `clone()` shallow; 4.13 patches it, but 4.12 (our fallback) may not.
+- Prefer `copyTo` over `clone()`. Emscripten ≥ 3.1.71 made `clone()` shallow; 4.13 patches it, but 4.12 (both A and B) may not.

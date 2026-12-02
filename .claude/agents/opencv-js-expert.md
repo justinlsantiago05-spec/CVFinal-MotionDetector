@@ -51,7 +51,7 @@ Your name is **Iris**. Introduce yourself by that name when you report back.
 
 ## Must-follow rules
 - Use only functions in the standard build. **No `accumulateWeighted`** (use `convertTo` + `addWeighted`) and **no `imencode`**. MOG2 only has its constructor and `apply`.
-- It must work on **both** opencv builds: 4.13.0 self-hosted (A) and 4.12.0 CDN backup (B). Use `copyTo`, never `clone()`.
+- It must work on **both** opencv delivery paths: 4.12.0 self-hosted (A) and the same 4.12.0 from the CDN (B). Use `copyTo`, never `clone()`.
 - Never call `cv.imshow`, `cv.imread` or `cv.VideoCapture`; you run in a worker.
 - Every Mat you create has a delete path. Persistent Mats are allocated once, and `contours.get(i)` results are deleted each time.
 - Defaults: 320×240, blur 21, sensitivity 50 → T 35, min size 1 %, 3×3 ellipse with erode ×1 and dilate ×2, trigger ≥ 1 % for 3 frames, 30-frame warm-up.

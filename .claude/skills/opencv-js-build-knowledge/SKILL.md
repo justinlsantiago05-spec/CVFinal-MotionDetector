@@ -21,7 +21,7 @@ Source: `docs/expert-roster.md` §3 and §4. The project rules are in `CLAUDE.md
 - `cv.imshow` throws unless given an `HTMLCanvasElement`. `cv.imread`/`cv.VideoCapture` use `document`. **All three are main-thread only.**
 - The worker uses `cv.matFromImageData(imageData)` or `mat.data.set(imageData.data)`.
 - `cv.Point/Size/Scalar/Rect` are plain JS objects (no delete).
-- 4.13 patches `Mat.prototype.clone` back to deep `mat_clone` inside `onRuntimeInitialized`. **The 4.12 CDN fallback (B) may still have a shallow `clone()`**, so always use `copyTo` into a pre-allocated Mat.
+- 4.13 patches `Mat.prototype.clone` back to deep `mat_clone` inside `onRuntimeInitialized`. **Our shipped 4.12 builds (A and B) may still have a shallow `clone()`**, so always use `copyTo` into a pre-allocated Mat.
 
 ## Version note (decision A/B)
-- The primary (self-hosted) build is **4.13.0**; the fallback (CDN) build is **4.12.0**. Use only APIs present in both; everything listed above is.
+- Both the primary (self-hosted) and the fallback (CDN) builds are **4.12.0** (`@techstark/opencv-js@4.12.0-release.1`); the whitelist above was read at 4.13.0 source. Use only APIs present in both; everything listed above is.

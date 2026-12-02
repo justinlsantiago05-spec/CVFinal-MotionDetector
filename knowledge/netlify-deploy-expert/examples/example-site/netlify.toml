@@ -10,7 +10,7 @@
 
 # Intentionally NO [[redirects]] block and NO `/* /index.html 200` rule:
 #   - this is a single page, so there is nothing to rewrite;
-#   - a catch-all would answer a missing /vendor/opencv-4.13.0/opencv.js with index.html (text/html).
+#   - a catch-all would answer a missing /vendor/opencv-4.12.0/opencv.js with index.html (text/html).
 #     The worker's importScripts then fails with NetworkError and silently falls back to the CDN (B),
 #     hiding a broken self-hosted deploy. Let missing files 404 instead.
 # Intentionally NO Functions / Edge Functions (architecture guardrail: browser-only).

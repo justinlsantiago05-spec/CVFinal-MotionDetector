@@ -1,0 +1,5 @@
+# throwaway test harnesses used by agents during development (never shipped)
+.scratch/
+node_modules/
+test-results/
+playwright-report/

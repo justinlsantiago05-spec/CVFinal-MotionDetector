@@ -16,21 +16,31 @@ assert.ok(fs.existsSync(headersPath), '_headers must be inside the publish direc
 const rules = parseHeadersFile(fs.readFileSync(headersPath, 'utf8'));
 
 const h = (p) => Object.fromEntries(Object.entries(headersFor(rules, p)).map(([k, v]) => [k.toLowerCase(), v]));
-const paths = ['/', '/index.html', '/js/main.js', '/js/cv-worker.js', '/vendor/opencv-4.13.0/opencv.js', '/vendor/opencv-4.13.0/opencv_js.wasm'];
+const paths = ['/', '/index.html', '/js/main.js', '/js/cv-worker.js', '/vendor/opencv-4.12.0/opencv.js', '/vendor/opencv-4.12.0/opencv_js.wasm'];
 const table = Object.fromEntries(paths.map(p => [p, h(p)]));
 
 for (const p of paths) {
   assert.equal(table[p]['x-content-type-options'], 'nosniff', p);
   assert.match(table[p]['permissions-policy'], /camera=\(self\)/, p);
   assert.match(table[p]['permissions-policy'], /microphone=\(\)/, p);
+  assert.equal(table[p]['referrer-policy'], 'no-referrer', p);
+  assert.equal(table[p]['x-frame-options'], 'DENY', p);
 }
-assert.equal(table['/vendor/opencv-4.13.0/opencv.js']['cache-control'], 'public, max-age=31536000, immutable');
-const csp = table['/']['content-security-policy-report-only'] ?? table['/']['content-security-policy'];
-assert.ok(csp, 'a CSP (Report-Only first) is set');
+assert.equal(table['/vendor/opencv-4.12.0/opencv.js']['cache-control'], 'public, max-age=31536000, immutable');
+// The CSP is enforced (P5-N2). A Report-Only header would replace enforcement in practice, so it must be absent.
+const csp = table['/']['content-security-policy'];
+assert.ok(csp, 'an enforcing Content-Security-Policy is set');
+assert.equal(table['/']['content-security-policy-report-only'], undefined, 'no Report-Only CSP alongside the enforcing one');
+assert.match(csp, /base-uri 'none'/, 'base-uri none');
+assert.match(csp, /form-action 'none'/, 'form-action none');
 for (const needed of ["'wasm-unsafe-eval'", "'unsafe-eval'", 'https://cdn.jsdelivr.net']) assert.ok(csp.includes(needed), `script-src needs ${needed}`);
 assert.match(csp, /connect-src[^;]*\bdata:/, 'single-file opencv.js fetches a data: URL');
-for (const p of ['/', '/index.html', '/js/main.js', '/js/cv-worker.js']) assert.equal(table[p]['cache-control'], undefined, `${p} must keep Netlify's default revalidation`);
-assert.equal(table['/vendor/opencv-4.13.0/opencv_js.wasm']['content-type'], 'application/wasm');
+// App files set an explicit revalidation policy (matches Netlify's default), and are never immutable.
+for (const p of ['/', '/index.html', '/js/main.js', '/js/cv-worker.js']) {
+  assert.equal(table[p]['cache-control'], 'public, max-age=0, must-revalidate', `${p} must revalidate`);
+  assert.doesNotMatch(table[p]['cache-control'], /immutable/, `${p} must not be immutable`);
+}
+assert.equal(table['/vendor/opencv-4.12.0/opencv_js.wasm']['content-type'], 'application/wasm');
 
 const toml = fs.readFileSync(path.join(site, 'netlify.toml'), 'utf8');
 assert.match(toml, /^\s*publish\s*=\s*"public"/m);

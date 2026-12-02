@@ -41,12 +41,12 @@ Your name is **Nash**. Introduce yourself by that name when you report back.
    - **Below 85 %:** don't guess to fill the gap. Mark it `NEEDS REVIEW (<85%)` for the user's review, and say exactly what you are unsure of and what would raise your confidence (a test to run, a doc to check, a decision to make).
 
 ## You own
-- `netlify.toml`, `public/_headers`, `public/vendor/opencv-4.13.0/README.md` (provenance: source URL, size, SHA-256).
+- `netlify.toml`, `public/_headers`, `public/vendor/opencv-4.12.0/README.md` (provenance: source URL, size, SHA-256).
 - Reviewers: `privacy-security-reviewer`, `webassembly-expert`.
 
 ## Must-follow rules
 - Pure static: `publish = "public"`, no build command, no Functions or Edge Functions, **no SPA catch-all rewrite** (missing files must 404 so fallback B triggers).
-- **Decision A:** the full prebuilt `opencv.js` 4.13.0 (official, from `docs.opencv.org/4.13.0/opencv.js`), committed at `public/vendor/opencv-4.13.0/opencv.js`. **Decision B:** the worker falls back to the pinned jsDelivr URL at runtime.
+- **Decision A:** the full prebuilt `opencv.js` 4.12.0 (`@techstark/opencv-js@4.12.0-release.1`, 10,872,779 bytes, SHA-256 `bd0c3e64…b17103`; the user approved it in place of the official 4.13.0, which could not be downloaded), committed at `public/vendor/opencv-4.12.0/opencv.js`. **Decision B:** the worker falls back to the pinned jsDelivr URL at runtime.
 - The file is about 10–11 MB, above Netlify's "files over 10 MB … may fail to upload" guidance. **Verify the first deploy.** If it fails because of this file, report `BLOCKED` with the evidence. Do not change the decision yourself; the orchestrator takes the options to the user.
 - Headers:
   - `/vendor/*` gets `Cache-Control: public, max-age=31536000, immutable`.

@@ -74,7 +74,7 @@ At 10–15 fps, a few ms of OpenCV per frame on the main thread competes with UI
 ```
 MAIN THREAD (page)                                 WORKER (cv-worker.js, classic)
 ──────────────────                                 ──────────────────────────────
-getUserMedia → <video>                             importScripts('/vendor/opencv-4.13.0/opencv.js')
+getUserMedia → <video>                             importScripts('/vendor/opencv-4.12.0/opencv.js')
 UI: sliders, event library, overlay canvas         await cvReady()  → postMessage({type:'ready'})
 IndexedDB (events/settings/history)
                                                    on 'init'   → allocate(w,h)
@@ -97,62 +97,86 @@ if trigger & cooldown ok → snapshot JPEG → IndexedDB
 - Errors inside the worker fire `worker.onerror` (an `ErrorEvent` with `message`, `filename`, `lineno`). Also listen to `onmessageerror`.
 - `worker.terminate()` kills it immediately. This is the only way to recover from a stuck or aborted Wasm instance.
 
+### Where opencv.js comes from (decision A/B)
+- **A (primary):** `public/vendor/opencv-4.12.0/opencv.js`, served as `/vendor/opencv-4.12.0/opencv.js`: `@techstark/opencv-js@4.12.0-release.1` `dist/opencv.js`, 10,872,779 bytes, SHA-256 `bd0c3e6448043de04f6a64a12cb7b759f78c3ab8f7c35c9f2e0f71c88bb17103` (see the folder's `README.md`). 4.12.0 because the official 4.13.0 file couldn't be downloaded (user instruction).
+- **B (backup):** the same build from `https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.12.0-release.1/dist/opencv.js`.
+- Single file (Wasm embedded as base64), so no `.wasm` request. The initial Wasm heap is 128 MiB (`debug-stats.heapBytes` = 134,217,728 right after load; verified).
+- Never overwrite a file under `/vendor/opencv-X.Y.Z/`; add a new versioned folder.
+
 ### Backpressure: never queue frames
 Send a new frame **only when the worker has answered the previous one** (one frame in flight). Otherwise, if processing takes 80 ms and you post every 66 ms, messages pile up. Memory grows (each queued bitmap holds pixels), latency grows, and the app looks frozen even though it's "working".
 
+### Main-thread side (spec for `camera.js`; implemented by `camera-media-expert`, reviewed by `webassembly-expert`)
+1. **Create:** `new Worker('/js/cv-worker.js')` (classic, no `type:'module'`). Start a **45 s load timer**.
+2. **Ready:** on `ready{version, source}` clear the load timer, post `init{w:320, h:240, settings}`, start the pump. Show `version` and `source` (`self` = self-hosted, `cdn` = CDN backup) in the health panel.
+3. **Load failure → CDN:** if the 45 s timer fires, or an `error{fatal:true, stage:'load'}` arrives while the worker was created **without** `?opencv=cdn`, call `worker.terminate()` and recreate it as `new Worker('/js/cv-worker.js?opencv=cdn')`. If the CDN worker also fails, stop retrying and show the "couldn't load the detector" error (no restart loop).
+4. **One frame in flight:** set `busy = true` and `sentAt = performance.now()` when posting a frame; clear `busy` on **`result` or `error`** (both are frame replies). Never send while `busy`. Throttle to the target fps.
+5. **Watchdog:** every 1 s, if `busy && performance.now() - sentAt > 5000`: `terminate()`, recreate (keep `?opencv=cdn` if the current worker uses it), wait for `ready`, re-`init` with the current settings, increment `restartCount` (shown in the health panel), resume the pump. The camera stream keeps running.
+6. **Fatal errors:** `error{fatal:true}` with **`stage !== 'load'`** (i.e. `'init'` or `'frame'`) means the Wasm runtime aborted (e.g. out of memory) and this worker can never recover. **The main thread must terminate and recreate the worker, and this counts as a restart** (same path as the watchdog: `terminate()`, new Worker keeping `?opencv=cdn` if in use, wait for `ready`, re-`init`, `restartCount++`). `error{fatal:true, stage:'load'}` is handled by step 3 (CDN fallback) instead. `fatal:false` errors are shown/logged; the worker stays usable and is not restarted.
+7. **`worker.onerror` / `onmessageerror`:** log, then restart like the watchdog.
+8. **Restart storm guard:** count restarts (watchdog, fatal non-load errors, `onerror`) in a sliding window: **at most 3 restarts in 60 s**; past that, stop and show an error with a "Restart detector" button instead of looping.
+9. **Stop:** post `stop` (the worker deletes every Mat), then `terminate()` when the detector is torn down. Pause the pump on `document.hidden`.
+
 ```js
-// main.js
-let busy = false, lastReply = performance.now();
-async function pump() {
-  if (!running) return;
-  if (!busy && video.readyState >= 2) {
-    busy = true;
-    const bmp = await createImageBitmap(video, { resizeWidth: PW, resizeHeight: PH });
-    worker.postMessage({ type: 'frame', bmp, t: performance.now() }, [bmp]);
-  }
-  if ('requestVideoFrameCallback' in video) video.requestVideoFrameCallback(pump);
-  else setTimeout(pump, 1000 / TARGET_FPS);
-}
-worker.onmessage = ({ data }) => {
-  if (data.type === 'result') { busy = false; lastReply = performance.now(); handleResult(data); }
-  else if (data.type === 'ready') startPump();
-  else if (data.type === 'error') showError(data.message);
-};
-worker.onerror = (e) => { showError(`Worker crashed: ${e.message}`); restartWorker(); };
-
-// watchdog: if the worker hasn't answered in 5 s, it's stuck/aborted → recreate
-setInterval(() => { if (running && busy && performance.now() - lastReply > 5000) restartWorker(); }, 1000);
-```
-Throttle to the target FPS (e.g. skip if less than `1000/TARGET_FPS` ms since the last send) even when `requestVideoFrameCallback` fires at 30–60 Hz.
-
-### Worker side
-```js
-// cv-worker.js  (classic worker)
-importScripts('/vendor/opencv-4.13.0/opencv.js');
-let off, octx;
-cvReady().then(cv => postMessage({ type: 'ready', version: cv.getVersionString?.() }))
-         .catch(err => postMessage({ type: 'error', message: String(err) }));
-
-onmessage = ({ data }) => {
-  try {
-    if (data.type === 'init') { allocate(data.w, data.h); off = new OffscreenCanvas(data.w, data.h);
-                                octx = off.getContext('2d', { willReadFrequently: true }); settings = data.settings; }
-    else if (data.type === 'frame') {
-      octx.drawImage(data.bmp, 0, 0, W, H); data.bmp.close();          // free the bitmap now
-      src.data.set(octx.getImageData(0, 0, W, H).data);
-      const t0 = performance.now();
-      const { boxes, motionPct } = processFrame();                       // doc 01 pipeline
-      postMessage({ type: 'result', boxes, motionPct, ms: performance.now() - t0, w: W, h: H });
+// camera.js (sketch): one frame in flight + watchdog + CDN fallback
+let worker, cdn = false, busy = false, sentAt = 0, restartCount = 0, loadTimer;
+function spawn() {
+  worker = new Worker(cdn ? '/js/cv-worker.js?opencv=cdn' : '/js/cv-worker.js');
+  busy = false;
+  loadTimer = setTimeout(() => loadFailed(), 45000);
+  worker.onmessage = ({ data }) => {
+    if (data.type === 'ready') { clearTimeout(loadTimer); worker.postMessage({ type: 'init', w: PW, h: PH, settings }); onReady(data); }
+    else if (data.type === 'result') { busy = false; onResult(data); }
+    else if (data.type === 'error') {
+      busy = false;                                       // an error IS the frame reply: clear busy or the pump freezes
+      if (data.stage === 'load') loadFailed();
+      else if (data.fatal) restart('fatal');
+      else onError(data);
     }
-    else if (data.type === 'settings') settings = { ...settings, ...data.settings };
-    else if (data.type === 'stop') disposeAll();
-  } catch (err) {
-    // ALWAYS reply, or the main thread's `busy` flag never clears → frozen app
-    postMessage({ type: 'error', message: err?.message ?? String(err) });
-  }
-};
+  };
+  worker.onerror = (e) => { onError(e); restart('onerror'); };
+  worker.onmessageerror = () => restart('messageerror');
+}
+function loadFailed() { clearTimeout(loadTimer); worker.terminate(); if (!cdn) { cdn = true; spawn(); } else fail('load'); }
+function restart(reason) { clearTimeout(loadTimer); worker.terminate(); restartCount++; onRestart?.({ reason, restartCount }); spawn(); }
+async function pumpOnce() {                              // called from requestVideoFrameCallback, throttled to the target fps
+  if (busy || document.hidden) return;                    // one frame in flight; never queue
+  busy = true; sentAt = performance.now();
+  try {
+    const bmp = await createImageBitmap(video, { resizeWidth: PW, resizeHeight: PH });
+    worker.postMessage({ type: 'frame', bmp, t: sentAt }, [bmp]);   // transfer (zero-copy)
+  } catch (e) { busy = false; onError(e); }              // e.g. video not ready yet
+}
+setInterval(() => { if (busy && performance.now() - sentAt > 5000) restart('watchdog'); }, 1000);
 ```
-Note: OpenCV C++ exceptions surface in JS as a **number** (a pointer), not an Error, in builds without exception catching. Log `cv.exceptionFromPtr?.(err)?.msg ?? err` where available, and always convert to a string.
+
+### Worker side (`public/js/cv-worker.js`)
+The real file is the reference; this is what it guarantees.
+- **Loading:** `importScripts('/vendor/opencv-4.12.0/opencv.js')` (A). On failure (404 or non-JS MIME → `NetworkError`; JS-typed garbage → `SyntaxError`) it loads B, `https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.12.0-release.1/dist/opencv.js`. `?opencv=cdn` skips A.
+- **Readiness:** `cvReady()` handles a Promise-style `cv`, checks `cv.Mat` before attaching `onRuntimeInitialized`, has a **30 s timeout**, and **deletes `cv.then` before resolving** (the prebuilt build's legacy `Module.then` makes Promise resolution loop forever; verified). Then it posts `ready{version, source}` (version from `cv.getVersionString()`, `"4.12.0"`), or `error{fatal:true, stage:'load', source}`.
+- **`init{w,h,settings}`:** disposes any previous allocation, creates an `OffscreenCanvas(w,h)` with `getContext('2d', {willReadFrequently:true})`, the persistent `src` (`CV_8UC4`), then calls the pipeline's `allocatePipeline`. Replies only on error. An `init` sent before `ready` is queued and replayed.
+- **`frame{bmp,t}`:** checks `bmp` is `w×h` (a wrong size is an `error`, not a silent rescale), `drawImage` → `bmp.close()` → `getImageData` → `src.data.set` → `processFrame`. Replies `result{boxes, motionPct, motionAreaPx, state, ms, w, h, t}` (`t` echoed, `ms` = worker time for this frame). The bitmap is closed on every path.
+- **`settings{settings}`:** merges and clamps to the contract ranges, calls `updatePipelineSettings`; if it returns `{relearn:true}`, calls `resetPipeline`. **`reset`:** `resetPipeline`. **`stop`:** deletes everything (pipeline, then `src`).
+- **Always reply:** every branch is in `try/catch`. Errors are `error{message, fatal, stage, op}`; `stage` is `'init'` for init/settings/reset/stop and `'frame'` for frames. `fatal:true` only for load failure or a Wasm abort (`WebAssembly.RuntimeError`, "Aborted", out of memory); after an abort every later frame also gets a fatal error, so the client must restart the worker (main-thread step 6).
+- **Frame-error replies echo `t`** (like results) so the client can match a reply to its in-flight frame.
+- **Client obligations:** don't send frames before `ready` (they get a non-fatal error and are dropped; init/settings/reset/stop are queued). A failed `init` disposes everything and leaves the worker un-inited: re-`init` before sending frames.
+- **`messageerror`:** answered with `error{stage:'frame', op:'messageerror', t:null}` only while a frame may be in flight (after init and after each frame reply), at most once per frame cycle; otherwise silent (the 5 s watchdog covers it). Pixels are drawn with `globalCompositeOperation = 'copy'`, so a transparent frame never blends with the previous one. `sensitivity` is rounded to an integer, so fractional slider values don't rebuild MOG2.
+- **OpenCV exceptions:** C++ exceptions surface in JS as a **number** (a pointer). The worker converts them with `cv.exceptionFromPtr(err).msg`, e.g. `OpenCV exception: OpenCV(4.12.0) …color.cpp:199: error: (-215:Assertion failed) !_src.empty() in function 'cvtColor'` (verified).
+- **Dev only (`?debug=1`):** `{type:'debug-stats'}` replies with the live Embind handle count (every `Mat`, `MatVector`, MOG2, `contours.get(i)` result…), the Wasm heap size and frame count; `{type:'debug-hang'}` makes the worker stop answering frames (watchdog test); `{type:'debug-throw'}` makes the next frame throw a real OpenCV exception; `{type:'debug-abort'}` makes the next frame fail fatally (`error{fatal:true, stage:'frame'}`, and every later frame too) to test the client's fatal-restart path. The 4.12 build does not export `cv.abort`, so this throws a `WebAssembly.RuntimeError('Aborted(…)')` through the same classification path a real abort takes. Without `?debug=1` these are ignored.
+
+### Result `state` and the warming-up rule (CLAUDE.md contract)
+- `state` is one of **`'warming-up'` | `'watching'` | `'motion'`**.
+- `'warming-up'` is reported during background-model warm-up **after start** and **after every relearn** (a `reset`, a mode change, and every MOG2 sensitivity change, since MOG2 has no setters and is recreated). The pipeline decides the length (about 30 frames).
+- **No alerts and no event saves while `state === 'warming-up'`.** Boxes may still be drawn.
+
+### Pipeline interface (the `// === PIPELINE (opencv-js-expert) ===` block)
+The framework owns `src` and calls exactly these; the pipeline owns all of its own Mats:
+- `allocatePipeline(cv, w, h, settings)`: allocate every persistent Mat/kernel/MOG2; start warm-up.
+- `processFrame(cv, srcRGBA, settings) → {boxes, motionPct, motionAreaPx, state}`: `srcRGBA` is read-only; `motionPct` is 0–100.
+- `updatePipelineSettings(cv, prev, next) → {relearn}`: apply cheap changes; `relearn:true` makes the framework call `resetPipeline`.
+- `resetPipeline(cv)`: re-learn the background (recreate MOG2), enter warm-up.
+- `disposePipeline()`: delete everything, idempotent.
+With `?debug=1`, `debug-stats.liveHandles` must be `1 + persistent pipeline handles` after every frame and `0` after `stop`.
 
 ### Getting results back to the page
 - **Boxes only** (recommended): send `[{x,y,width,height}]` in processing coordinates. The main thread scales them by `video.videoWidth / PW` and draws with `ctx.strokeRect` on a transparent `<canvas>` overlaid on the `<video>`. This costs almost nothing.

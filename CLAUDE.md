@@ -3,7 +3,7 @@
 A private, browser-only "Ring camera":
 1. The user turns on their webcam.
 2. **OpenCV.js** (OpenCV compiled to **WebAssembly**, running in a **Web Worker**) compares each frame to the background, cleans up noise, and draws boxes around moving objects using contours.
-3. When motion is big enough, it saves a **motion event** (JPEG snapshot, timestamp, motion size) to an **IndexedDB** event library that survives refreshes.
+3. When motion is big enough, it saves a **motion event** (original + boxed-result JPEGs, thumbnail, timestamp, motion size) to an **IndexedDB** event library that survives refreshes.
 4. Sliders: **Sensitivity** and **Minimum size**.
 5. A **cooldown** limits how often events are saved, and only the **newest 50** are kept.
 
@@ -12,8 +12,9 @@ A private, browser-only "Ring camera":
 2. **OpenCV.js does the computer vision** in a **classic Web Worker** (`importScripts`). The camera is opened on the main page and frames are transferred to the worker.
 3. **IndexedDB** (`motion-detector` v1: `events`, `settings`, `history`) is the event library. It keeps the newest 50 events, with a cooldown between saves.
 4. **opencv.js delivery:**
-   - **A (primary):** self-host the full prebuilt OpenCV.js 4.13.0 at `public/vendor/opencv-4.13.0/opencv.js`.
-   - **B (backup):** if A fails to load, the worker loads the pinned CDN copy `https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.12.0-release.1/dist/opencv.js`.
+   - **A (primary):** self-host OpenCV.js **4.12.0** (`@techstark/opencv-js@4.12.0-release.1`, 10,872,779 bytes, SHA-256 `bd0c3e6448043de04f6a64a12cb7b759f78c3ab8f7c35c9f2e0f71c88bb17103`) at `public/vendor/opencv-4.12.0/opencv.js`.
+   - **B (backup):** if A fails to load, the worker loads the same version from the pinned CDN `https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.12.0-release.1/dist/opencv.js`.
+   - Why 4.12.0 and not 4.13.0: the user instructed "if the official 4.13.0 file can't be downloaded, self-host the tested 4.12 build instead and pin the CDN backup to the same version." docs.opencv.org downloads are blocked, so this is the approved fallback.
    - Known risk: the file is about 10–11 MB, and Netlify says files over 10 MB may fail to upload. If the deploy fails, stop and ask the user.
 5. Plain HTML, CSS and ES modules from `public/`. No framework, no bundler, no build step.
 
@@ -81,6 +82,9 @@ Each agent's model (`model:` field), first name and personality are listed in `d
 | `public/css/tokens.css`, `public/css/app.css`, visual specs (`docs/ui-spec.md`) | `ui-designer-apple-liquid-glass` (Sable) | Wren, `frontend-engineer` |
 | Flows, states, copy, a11y spec (`docs/ux-*.md`) | `ux-designer-apple-hig` (Wren) | Sable, `privacy-security-reviewer` |
 | `tests/` (Playwright, soak, IDB) and the DevTools runbook | `qa-test-engineer` | all owners |
+| `README.md` | `frontend-engineer` (body); deploy section by `netlify-deploy-expert` | `orchestrator`, `netlify-deploy-expert` |
+| `public/how-it-works.html`, `public/resources.html` (copy from Wren: `docs/ux-how-it-works.md`) | `frontend-engineer` | Wren, Sable |
+| `tests/fixtures/` | `qa-test-engineer` | all owners |
 | `netlify.toml`, `public/_headers` | `netlify-deploy-expert` | `privacy-security-reviewer`, `webassembly-expert` |
 | Privacy/security review sign-off (`docs/privacy-review.md`) | `privacy-security-reviewer` | `orchestrator` |
 
@@ -113,32 +117,39 @@ Each agent's model (`model:` field), first name and personality are listed in `d
   - `{type:'ready', version, source:'self'|'cdn'}`
   - `{type:'result', boxes:[{x,y,width,height}], motionPct, motionAreaPx, state:'warming-up'|'watching'|'motion', ms, w, h, t}`
   - `{type:'error', message, fatal, stage:'load'|'init'|'frame'}`
-- `settings = {sensitivity: 1–100, minSizePct: 0.1–10, mode: 'running-average'|'mog2'}`.
+    - Additive (approved): `op` (the failing message type, or `'messageerror'`), `source:'self'|'cdn'` on load errors, and `t` echoed on frame errors (`null` for messageerror). Settings/reset/stop failures use `stage:'init'`; frames after a load failure get `stage:'load'`. Under `?debug=1` only: `debug-stats`, `debug-hang`, `debug-throw`, `debug-abort` (main ignores unknown types).
+- `settings = {sensitivity: 1–100, minSizePct: 0.1–10, mode: 'running-average'|'mog2'}`. Default `mode` is `'running-average'`; MOG2 is optional.
+- `state:'warming-up'` is reported during MOG2 warm-up after start **and after every sensitivity change** (MOG2 is recreated). **No alerts and no event saves while `state === 'warming-up'`.**
 - Rules:
   - **One frame in flight.** The worker **always replies** to every frame, even on error.
   - The main thread restarts the worker if it gets no reply for 5 s.
   - If there is no `ready` within 45 s, the main thread recreates the worker with `?opencv=cdn`.
 
 **`db.js` exports** (ES module)
-- `openDB()`
-- `saveMotionEvent(db, event, makeSnapshotBlob) → id | null` (null = within cooldown)
-- `listEvents(db, {limit}) → newest first`
+- `openDB({onBlocked, onVersionChange, onClose, timeoutMs}?)` (all optional; rejects with `DBOpenTimeout`)
+- `saveMotionEvent(db, event, makeBlobs) → id | null` (null = within cooldown). `makeBlobs()` is awaited **before** the transaction and must provide Blob `result` and Blob `thumb` (`original` optional), else `TypeError` and the cooldown is restored. Only allowlisted fields are stored. The cooldown is enforced inside the write transaction (holds across tabs). Optional 4th arg `{onQuotaPruned}`; throws `StorageFullError` if quota still fails.
+- Event record: `{id, timestamp, name, motionPercent, motionAreaPx, boxCount, boxes, frameSize:{w,h}, settings:{sensitivity,minSizePct,mode}, original: Blob (JPEG frame), result: Blob (JPEG frame with boxes drawn), thumb: Blob}`. Default `name` is like "Motion at 14:03:22"; the user can rename it.
+- `renameEvent(db, id, name)`
+- `listEvents(db, {limit}) → newest first` (`limit`: non-negative integer, or omit for all; else `RangeError`)
 - `getEvent(db, id)`
 - `deleteEvent(db, id)`
+- `deleteEvents(db, ids)` (batch delete in one transaction; missing ids ignored)
+- `restoreEvent(db, record) → id` (Undo: `put` the full record a delete returned, same id and allowlisted fields only; does not touch the cooldown; prunes to 50 in the same transaction). Deletes are immediate; Undo keeps the record in memory and calls this, so nothing depends on a pagehide flush (privacy finding V1).
 - `clearEvents(db)`
 - `getSettings(db)`
-- `saveSettings(db, partial)`
+- `saveSettings(db, partial)` (validates and coerces; silently drops invalid values: sensitivity 1–100, minSizePct 0.1–10, mode `running-average|mog2`, cooldownMs ≥ 0)
 - `startSession(db) → id`
 - `endSession(db, id, stats)`
 - `estimateStorage()`
-- `resetAllData(db)`
+- `resetAllData(db, {onComplete} = {}) → 'deleted' | 'blocked'` (`'blocked'` = NOT yet deleted; `onComplete('deleted'|'error')` fires once the queued delete finishes)
 
 **`camera.js` exports** (ES module)
-- `startCamera(videoEl, constraints?) → stream`
+- `startCamera(videoEl, constraints?, {signal, onEnded}?) → stream` (aborting `signal` rejects promptly with `AbortError`, even while the permission prompt is open; `onEnded` fires if the video track ends mid-session (CameraLost); exactly one silent retry with `{video:true}` on `OverconstrainedError`; a `play()` rejection is not surfaced as `NotAllowedError`)
 - `stopCamera(stream)`
-- `createDetector({video, overlay, width:320, height:240, fps:12, settings, onReady, onResult, onError, onRestart}) → {start(), stop(), updateSettings(s), restart(), stats()}`
+- `createDetector({video, overlay, width:320, height:240, fps:12, settings, onReady, onResult, onError, onRestart(count, reason), onFallback, autoDraw (default true), workerUrl, timeouts (test-only)}) → {start(), stop(), updateSettings(s), restart(), reset(), retryLoad(), stats()}`. `reset()` posts `{type:'reset'}` and is also called automatically when a hidden tab becomes visible. `retryLoad()` retries loading with the primary source first and does not count as a restart. `stats()` also returns `paused`.
 - `drawBoxes(overlay, boxes, srcW, srcH)`
-- `captureSnapshot(video, boxes, srcW, srcH, {width:640, quality:0.7}) → Promise<Blob>`
+- `captureSnapshot(video, boxes, srcW, srcH, {width:640, quality:0.7}) → Promise<Blob>` (the **original** frame, no boxes)
+- `captureResult(video, boxes, srcW, srcH, {width:640, quality:0.7}) → Promise<Blob>` (frame with boxes drawn)
 - `captureThumbnail(video, {width:160}) → Promise<Blob>`
 
 ## Working rules for every agent

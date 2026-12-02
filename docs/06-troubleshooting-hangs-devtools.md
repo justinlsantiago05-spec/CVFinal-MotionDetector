@@ -17,8 +17,10 @@
 | 9 | Works on reload but old JS/opencv keeps coming back | Stale cache / service worker; immutable path overwritten | Versioned `/vendor/opencv-X.Y.Z/` path (doc 05 §4); DevTools "Clear site data" |
 | 10 | Detection pauses when the tab is in the background | Timer/rAF throttling in hidden tabs | `visibilitychange` → pause + show status (doc 02) |
 
-### Minimal in-app health panel (strongly recommended)
-Show: OpenCV status/version · worker fps and last processing ms · seconds since last worker reply · Wasm crash count · DB status (open/blocked/closed) · events stored / storage used (`navigator.storage.estimate()`). Add **"Restart detector"** (recreate worker) and **"Reset app data"** (close DB → `indexedDB.deleteDatabase` → reload) buttons. Then most hangs are fixable without DevTools.
+### The in-app status sheet (implemented; QA-verified against the real app)
+Open it with the **i** button ("Detector status") next to Library. Rows: OpenCV version and **source** ("this site" = decision A, "jsDelivr backup" = fallback B) · frames per second · ms per frame (average and p95) · seconds since the last worker reply · **restart count with the last reason** (`1 (last reason: watchdog)`, `fatal`, `manual`, ...) · camera size · DB status (`open` / `blocked` / `closed`) · `N of 50` events · storage used (`navigator.storage.estimate()`). Buttons: **Restart detector** (recreates the worker) and **Reset app data** (confirm dialog, then close DB, `indexedDB.deleteDatabase`, reload). The sheet also lists "If something is stuck" (reload, close other tabs, Restart detector, Reset app data) and the privacy text. Most hangs are fixable without DevTools.
+
+Banners the user can meet (exact titles): "The detector couldn't load" (Try again) · "Camera access is off" / "Your camera is busy" / "No camera found" / "The camera can't start" (Try again) · "Close other Motion Detector tabs" (Reload; the event library is off until reload) · "Close other tabs to finish resetting" (the delete is queued and completes by itself when the other tabs close; the page then reloads and says "All events and settings were deleted.") · "The detector restarted" (info) · "Storage is full".
 
 ## 2. How a user fixes it in Chrome DevTools
 
@@ -42,13 +44,14 @@ From Chrome's "View and change IndexedDB data" guide:
 Alternative without DevTools: site-info icon left of the URL → **Site settings** → **Delete data**.
 
 ### C. A blocked database upgrade
-- Symptom: the app's banner says "close other tabs", or the app is stuck opening the DB.
+- Symptom: the app's banner says "Close other Motion Detector tabs" (or, after Reset app data, "Close other tabs to finish resetting"), or the status sheet shows DB `blocked`.
 - Fix: close every other tab/window on the same origin (including other windows and PWAs), then reload. If it's still stuck, delete the database (A.7) or Clear site data (B).
 
 ### D. A stuck or crashed worker
 - **Console**: look for the worker's errors (red). The console context dropdown (top-left, "top") lets you select the **worker** context and inspect `cv`.
 - **Sources** panel → **Threads** pane lists the worker. You can pause it to see where it's stuck, e.g. an infinite wait.
-- Quick fix: reload the page, which terminates all workers. With a health panel, click "Restart detector".
+- Quick fix: reload the page, which terminates all workers, or open the status sheet and click **Restart detector**. A worker that stops answering is restarted automatically after 5 s (the status sheet then shows `restarts 1 (last reason: watchdog)`); a Wasm abort restarts it at once (`last reason: fatal`), at most 3 times in 60 s, after which the detector shows "The detector couldn't load" with Try again.
+- Where the worker's own console is: DevTools Console context dropdown -> `cv-worker.js`. The worker's dev-only commands (`debug-stats`, `debug-hang`, `debug-throw`, `debug-abort`) work only when the worker URL has `?debug=1`; the app never uses it, QA's tests serve a rewritten copy to reach them.
 
 ### E. Memory leak confirmation
 - **Chrome Task Manager** (Shift+Esc on Windows/Linux; ⋮ menu → More tools → Task manager on macOS): watch the tab's and the **dedicated worker's** "Memory footprint". It should be **flat** while detecting. A steady climb means undeleted Mats.
@@ -64,17 +67,23 @@ Alternative without DevTools: site-info icon left of the URL → **Site settings
 - With DevTools open, right-click the reload button → **Empty cache and hard reload**. Or Network panel → **Disable cache** → reload.
 - If a service worker exists: Application → **Service workers** → **Unregister** (or use Clear site data).
 
-## 3. QA test script (for the testing agent)
-1. Fresh profile: load site → OpenCV ready under 10 s on broadband; deny camera → correct message; allow → video + boxes.
-2. Run 10 minutes with motion: Task Manager memory flat (±10 %); fps steady.
-3. Trigger > 60 events (with cooldown lowered for testing): DevTools shows **exactly 50** entries in `events`; newest kept; gallery shows newest first.
-4. Cooldown: continuous motion for 30 s with 10 s cooldown → 3 events max.
-5. Refresh page: events, sliders, and cooldown (`lastEventAt`) persist.
-6. Open app in 2 tabs, bump `DB_VERSION` in one build → other tab closes its connection (banner), upgrade succeeds, no hang.
-7. Force a worker exception (dev flag) → watchdog restarts detector within ~5 s.
-8. Throttle network to "Slow 3G" → loading UI + timeout/Retry works.
-9. Incognito → app works; warn that the library won't persist.
-10. Netlify: verify headers with `curl -I` (doc 05 §7).
+## 3. QA test script (automated in `tests/`, run `tests/node_modules/.bin/playwright test -c tests/playwright.config.mjs`)
+Chromium with `--use-fake-ui-for-media-stream --use-fake-device-for-media-stream --use-file-for-fake-video-capture=tests/fixtures/motion.y4m` (12 s clip: 4 s still, 4 s person walking, 4 s still, looping). `tests/fixtures/make-fixtures.mjs` regenerates the clip and the two sample photos.
+
+| # | Check | Automated in |
+|---|---|---|
+| 1 | Load -> Ready; status sheet shows OpenCV 4.12.0 from "this site"; only same-origin requests. Fallback B: A answers 404, jsDelivr routed to the local file -> source "jsDelivr backup", the only external URL is the pinned one | `e2e/app.spec.mjs` (loading), `worker/worker.spec.mjs` |
+| 1b | Camera denied / not found / busy messages (Chromium cannot simulate a real denial, so `getUserMedia` is stubbed with `addInitScript`) | `e2e/app.spec.mjs` (camera errors) |
+| 2 | 10-minute soak: worker `liveHandles` identical in every sample, Wasm heap and main JS heap (CDP `Performance.getMetrics` after GC) grow < 10 %, fps steady, no restart. Opt-in: `SOAK=1 ... e2e/soak` | `e2e/soak.spec.mjs` |
+| 3 | More than 50 events: exactly 50 kept, newest, library shows 50 (through db.js and through the app) | `db/db.spec.mjs`, `e2e/app.spec.mjs` |
+| 4 | Cooldown, also across two pages (the check runs inside the write transaction) | `db/db.spec.mjs`, `e2e/app.spec.mjs` |
+| 5 | Refresh keeps events, slider values, cooldown (`lastEventAt`) | both |
+| 6 | Upgrade in another tab: the running app closes its connection and shows "Close other Motion Detector tabs"; an ignoring tab makes `onBlocked` fire; Reset app data blocked -> queued -> completes | `db/db.spec.mjs`, `e2e/app.spec.mjs` |
+| 7 | Worker exception / hang: `debug-abort` -> restart (`fatal`), `debug-hang` -> restart in ~5 s (`watchdog`), detection resumes | `e2e/app.spec.mjs` (resilience), `worker/worker.spec.mjs` |
+| 8 | axe: 0 serious/critical on ready / watching / motion (light + dark), library, detail, delete dialog, status sheet, camera error; no `label-content-name-mismatch` on event cards (axe-core is vendored in `tests/vendor/axe-core`) | `e2e/app.spec.mjs` |
+| 9 | Zero egress: every test fails on any request to a host other than localhost (the pinned jsDelivr URL only in the fallback test) | `helpers/test.mjs` fixture, `egress/egress.spec.mjs` |
+
+Manual only (not automatable here): Slow-3G load and Retry, Incognito notice, Netlify headers with `curl -I` (doc 05 §7), real camera permission prompt, VoiceOver/NVDA pass, Safari/Firefox/mobile.
 
 ## Sources
 - Chrome DevTools — View and change IndexedDB data: https://developer.chrome.com/docs/devtools/storage/indexeddb
